@@ -33,7 +33,12 @@ impl Config {
             Err(e) => anyhow::bail!("{file} o'qilmadi: {e}"),
         }
         Ok(Self {
-            bind: std::env::var("BIND").unwrap_or_else(|_| "127.0.0.1:8510".into()),
+            // `BIND` bo'lmasa: platforma bergan `PORT` (Vercel va shunga o'xshashlar — faqat shu portga ulanadi),
+            // bo'lmasa — kompyuterdagi standart
+            bind: std::env::var("BIND").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| match std::env::var("PORT") {
+                Ok(p) if p.parse::<u16>().is_ok() => format!("0.0.0.0:{p}"),
+                _ => "127.0.0.1:8510".into(),
+            }),
             api_url: std::env::var("API_URL").unwrap_or_else(|_| "https://api.kawaii.uz/v1".into()),
             id_url: std::env::var("KAWAII_ID_URL").unwrap_or_else(|_| "https://id.kawaii.uz".into()),
             dev_login: std::env::var("KAWAII_DEV_LOGIN").is_ok_and(|v| v == "1"),
