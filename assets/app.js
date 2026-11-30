@@ -2390,6 +2390,8 @@ track.addEventListener("pointerup", end);
 track.addEventListener("pointercancel", end);
 track.addEventListener("wheel", stop, { passive: true });
 track.addEventListener("touchstart", stop, { passive: true });
+// Havola va rasmni brauzer o'zi "ko'tarib" olib ketmasin (aks holda tortish o'rniga drag-and-drop boshlanadi)
+track.addEventListener("dragstart", function (e) { e.preventDefault(); });
 track.addEventListener("click", function (e) { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
 }
 if (window.ResizeObserver) { var ro = new ResizeObserver(update); ro.observe(track); if (track.firstElementChild) ro.observe(track.firstElementChild); if (window.kvPageSignal) window.kvPageSignal.addEventListener("abort", function () { ro.disconnect(); }); }
@@ -3793,6 +3795,7 @@ e.preventDefault();
 var kv = rm.dataset.ctRm, i = kv.indexOf(":"), k = kv.slice(0, i), v = kv.slice(i + 1);
 ct.querySelectorAll('[name="' + k + '"]').forEach(function (el) {
 if (el.type === "checkbox") { if (el.value === v) { el.checked = false; var c = el.closest(".chip-f.tri"); if (c) { el.name = c.dataset.tri; if (c.querySelector("[data-tag-rm]")) c.remove(); } } }
+else if (el.type === "radio") el.checked = el.value === "";
 else if (el.type === "range") { el.value = 0; showScore(el); }
 else el.value = "";
 });
@@ -3802,6 +3805,7 @@ if (e.target.closest("[data-ct-reset]")) {
 e.preventDefault();
 ct.querySelectorAll("input, select").forEach(function (el) {
 if (el.type === "checkbox") { el.checked = false; var c = el.closest(".chip-f.tri"); if (c) { el.name = c.dataset.tri; if (c.querySelector("[data-tag-rm]")) c.remove(); } }
+else if (el.type === "radio") el.checked = el.value === "";
 else if (el.type === "range") { el.value = 0; showScore(el); }
 else if (el.tagName === "SELECT") { el.selectedIndex = 0; if (el === sortSel && sortDd) sortDd.sync(); }
 else if (el.type !== "hidden") el.value = "";

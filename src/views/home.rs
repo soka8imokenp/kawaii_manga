@@ -1,6 +1,6 @@
-//! Bosh sahifa: tepada — manga sahifasi kabi kadrlar (chapda maskot va uning gapi, o'ngda hozir eng mashhur uchta
-//! asar, har birida izoh qutisi), ostida turlar qatori; keyin javonlar (barmoq yoki sichqoncha bilan suriladi):
-//! mashhur, eng yuqori baho, davom etayotganlar, ranobe; yangiliklar lentasi va sharhlar.
+//! Bosh sahifa: tepada — tavsiya etilganlar (anime saytidagi akkordeon: hozir eng mashhur beshta asar), ostida turlar
+//! qatori; keyin javonlar (barmoq yoki sichqoncha bilan suriladi): mashhur, eng yuqori baho, davom etayotganlar,
+//! ranobe; yangiliklar lentasi, sharhlar va Sumire maskoti bilan promo (anime saytidagidek).
 //!
 //! Manbalar: asarlar — kawaii-api (`GET /titles?kind=manga…`, keshlangan), sharhlar — saytning o'z bazasi.
 
@@ -31,7 +31,7 @@ pub async fn handler(headers: HeaderMap) -> Response {
 const SHELF: u32 = 18;
 
 pub struct Home {
-    /// Eng mashhur uchtasi to'liq (banner va aniq tur — manhwa/manhua ro'yxat kartasida ajralmaydi)
+    /// Eng mashhur beshtasi to'liq (tavsif va aniq tur — manhwa/manhua ro'yxat kartasida ajralmaydi)
     pub leads: Vec<Title>,
     /// Har tur: soni va uchta muqova
     pub kinds: Vec<(Kind, u64, Vec<Card>)>,
@@ -96,7 +96,7 @@ impl Home {
             async { match crate::db::get() { Some(db) => social::recent_reviews(db, 4).await, None => Vec::new() } },
         );
         let (_, popular) = cards(popular);
-        let leads = futures::future::join_all(popular.iter().take(3).map(|c| a.title(c.id))).await.into_iter().filter_map(Result::ok).collect();
+        let leads = futures::future::join_all(popular.iter().take(8).map(|c| a.title(c.id))).await.into_iter().filter_map(Result::ok).filter(|t: &Title| super::gate::reasons(t).is_empty()).take(5).collect();
         let (n_ranobe, ranobe) = cards(ranobe);
         let mut kinds: Vec<(Kind, u64, Vec<Card>)> = Vec::new();
         for (k, r) in [(Kind::Manga, manga), (Kind::Manhwa, manhwa), (Kind::Manhua, manhua)] {
@@ -146,7 +146,7 @@ pub fn render(d: &Home) -> String {
         },
         html! {
             h1.sr-only { "Kawaii Manga — manga, manhwa, manhua va ranobe oʻzbek tilida" }
-            (page(d))
+            @if !d.leads.is_empty() { (featured(&d.leads)) }
             (kinds_row(&d.kinds))
             (shelf("h-pop", "Mashhur", "Hozir eng koʻp oʻqilayotganlar", "/catalog", &d.popular))
             (shelf("h-best", "Eng yuqori baho", "Oʻquvchilar eng yuqori baholagan asarlar", "/catalog?sort=score", &d.best))
@@ -156,13 +156,16 @@ pub fn render(d: &Home) -> String {
                 (header("h-news", "Yangiliklar", "Eng soʻnggi yangiliklar", crate::views::layout::NEWS_URL))
                 (news(&crate::news::news()))
             }
-            section.sec.reveal aria-labelledby="h-reviews" {
-                (header("h-reviews", "Sharhlar", "Oʻquvchilarning soʻnggi sharhlari", "/catalog"))
-                @if d.reviews.is_empty() {
-                    (super::ui::empty_state("star", "Hali sharh yoʻq", "Asar sahifasida birinchi boʻlib baholang — 1 dan 10 gacha ball va nega aynan shu baho."))
-                } @else {
-                    div.mg-rvs.stagger { @for (i, r) in d.reviews.iter().enumerate() { (review(r, i)) } }
+            div.split.half {
+                section.sec.reveal aria-labelledby="h-reviews" {
+                    (header("h-reviews", "Sharhlar", "Oʻquvchilarning soʻnggi sharhlari", "/catalog"))
+                    @if d.reviews.is_empty() {
+                        (super::ui::empty_state("star", "Hali sharh yoʻq", "Asar sahifasida birinchi boʻlib baholang — 1 dan 10 gacha ball va nega aynan shu baho."))
+                    } @else {
+                        div.mg-rvs.stagger { @for (i, r) in d.reviews.iter().enumerate() { (review(r, i)) } }
+                    }
                 }
+                (promo())
             }
         },
     )
@@ -181,33 +184,58 @@ fn header(id: &str, title: &str, desc: &str, href: &str) -> Markup {
     }
 }
 
-// ── Manga sahifasi ──────────────────────────────────────────────────────────
+// ── Tavsiya etilganlar ──────────────────────────────────────────────────────
 
-/// Kadrlar: chapda baland kadr — maskot skrintonda va gap pufagi; o'ngda tepada keng kadr — eng mashhur asar
-/// banneri, pastda ikki kadr — 2- va 3-o'rindagilar. Har kadrda manga uslubidagi izoh qutisi.
-fn page(d: &Home) -> Markup {
+/// Kompyuterda akkordeon (biri ochiq, qolganlari tor ustun; 10 s da keyingisiga o'tadi, sichqoncha yoki fokus bilan
+/// tanlanadi), telefonda — suriladigan kartalar. JS bo'lmasa ham uchinchisi ochiq turadi. Anime saytidagi bilan bir xil.
+fn featured(list: &[Title]) -> Markup {
+    let active = 2.min(list.len().saturating_sub(1));
     html! {
-        section.mg-page aria-label="Hozir eng koʻp oʻqilayotganlar" {
-            div.mg-k.mg-k-girl {
-                img src=(assets::url("img/mascot/bunny.webp")) alt="" width="933" height="1400" decoding="async" fetchpriority="high";
-                p.mg-bubble { "Bugun nima" br; "oʻqiymiz?" }
-                a.mg-box.mg-box-go href="/catalog" { "Katalog" (icon("chevron-right", "i-4")) }
-            }
-            @for (i, t) in d.leads.iter().enumerate() {
-                @let banner = (i == 0).then(|| t.images.banner.as_ref().and_then(|b| b.max())).flatten();
-                a.mg-k.(format!("mg-k-{}", i + 1)) href=(super::title::href(t.id)) {
-                    @if let Some(b) = banner {
-                        img src=(b.url) alt="" width=(b.width) height=(b.height) decoding="async";
-                    } @else if let Some(v) = t.images.poster.as_ref().and_then(|p| p.max().or(p.small())) {
-                        img src=(v.url) alt="" width=(v.width) height=(v.height) decoding="async";
+        div.feat-box {
+        section.feat aria-label="Tavsiya etilgan asarlar" data-feat {
+            @for (i, t) in list.iter().enumerate() {
+                @let poster = t.images.poster.as_ref().and_then(|p| p.max());
+                @let href = super::title::href(t.id);
+                @let score = t.scores.mal.score;
+                @let desc = ["uz", "en"].iter().find_map(|l| t.descriptions.get(*l).filter(|d| !d.trim().is_empty())).map(|d| social::excerpt(d, 260)).unwrap_or_default();
+                article.feat-item.is-active[i == active].after[i > active] data-i=(i) style={ "--i:" (i) } {
+                    a.feat-link href=(href) aria-label={ (t.title) " — batafsil" } {}
+                    div.feat-media style=[poster.map(|v| format!("background-image:url('{}')", v.url.replace('\'', "%27")))] {
+                        @if let Some(v) = poster {
+                            img src=(v.url) alt="" width="736" height="1104" decoding="sync" loading="eager" referrerpolicy="no-referrer" fetchpriority=[(i == active).then_some("high")];
+                        }
                     }
-                    span.mg-box {
-                        small { (i + 1) "-oʻrin · " (Kind::of(t).name()) }
-                        b { (t.title) }
-                        @if i == 0 { span { @if let Some(n) = t.chapters { (n) " bob" } @if let Some(s) = t.scores.mal.score { " · " (format!("{s:.1}")) " baho" } } }
+                    div.feat-shade {}
+                    // Yopiq holat: tartib raqami, baho, janrlar, vertikal nom, yil
+                    div.feat-col aria-hidden="true" {
+                        div.feat-col-top { span.mono { "0" (i + 1) } i.rule {} }
+                        div.feat-col-mid {
+                            @if let Some(s) = score { span.feat-score { (icon("star", "i-5 t-p")) span.mono { (format!("{s:.1}")) } } }
+                            @for g in t.genres.iter().take(2) { span.feat-genre { (g.name) } }
+                        }
+                        span.feat-vtitle { (t.title) }
+                        div.feat-col-bot { i.rule {} @if let Some(y) = t.year { span.mono { (y) } } }
+                    }
+                    // Ochiq holat
+                    div.feat-body {
+                        h3.feat-title.long[t.title.chars().count() > 22] { (t.title) }
+                        div.feat-tags {
+                            @if let Some(s) = &t.status { span.tag.tag-p { (crate::fmt::label("status", s)) } }
+                            @if let Some(n) = t.chapters { span.tag { (n) " bob" } }
+                            @if let Some(s) = score { span.tag { (icon("star", "i-4 t-p")) span.mono { (format!("{s:.1}")) } } }
+                            span.tag { (Kind::of(t).name()) }
+                        }
+                        p.feat-desc { (desc) }
+                        a.btn-watch href=(href) tabindex="-1" { (icon("book", "i-5")) span { "Oʻqish" } }
                     }
                 }
             }
+        }
+        div.feat-dots data-feat-dots {
+            @for (i, t) in list.iter().enumerate() {
+                button.feat-dot.is-active[i == active] type="button" data-i=(i) aria-label={ (i + 1) ". " (t.title) } { i {} }
+            }
+        }
         }
     }
 }
@@ -281,6 +309,41 @@ fn news(list: &[crate::news::News]) -> Markup {
                         i.nwr-line {}
                     }
                 }
+            }
+        }
+    }
+}
+
+// ── Promo ─────────────────────────────────────────────────────────────────
+
+/// (maskot, so'z, izoh, tugma matni, havola)
+const PROMO: &[(&str, &str, &str, &str, &str)] = &[
+    ("img/promo/promo-1.webp", "Manga", "Oʻzbekcha tarjimalar va qulay oʻquvchi tez orada", "Katalogga oʻtish", "/catalog?type=manga"),
+    ("img/promo/promo-2.webp", "Ranobe", "Yengil romanlar — shrift va fonni oʻzingiz tanlaysiz", "Ranobelar", "/catalog?type=ranobe"),
+    ("img/promo/promo-3.webp", "Anime", "Sevimli asaringizning anime moslashuvini tomosha qiling", "Kawaii Anime", layout::ANIME_URL),
+    ("img/promo/promo-4.webp", "Kawaii", "Bitta akkaunt — anime, manga, radio va reyting", "Kawaii ID", layout::ID_URL),
+];
+
+/// Sumire maskoti: 5 s da almashadi, so'z harfma-harf paydo bo'ladi; har birida shu bo'limga olib boradigan tugma.
+fn promo() -> Markup {
+    html! {
+        aside.promo.reveal aria-label="Kawaii boʻlimlari" data-promo {
+            div.promo-in {
+                img.promo-bg.only-dark src=(assets::url("img/promo/promo-dark-bg.webp")) alt="" width="1000" height="1000" loading="lazy" decoding="async";
+                img.promo-bg.only-light src=(assets::url("img/promo/promo-light-bg.webp")) alt="" width="1000" height="1000" loading="lazy" decoding="async";
+                @for (i, (src, word, note, cta, href)) in PROMO.iter().enumerate() {
+                    div.promo-slide.is-active[i == 0] data-i=(i) {
+                        img.promo-mascot src=(assets::url(src)) alt="" width="506" height="900" loading="lazy" decoding="async";
+                        div.promo-copy {
+                            p.promo-word {
+                                @for (j, ch) in word.chars().enumerate() { span style={ "--i:" (j) } { (ch) } }
+                            }
+                            p.promo-note { (note) }
+                            a.promo-cta href=(href) data-no-spa[href.starts_with("http")] tabindex=[(i != 0).then_some("-1")] { (cta) (icon("chevron-right", "i-5")) }
+                        }
+                    }
+                }
+                div.promo-dots aria-hidden="true" { @for i in 0..PROMO.len() { i.is-on[i == 0] {} } }
             }
         }
     }

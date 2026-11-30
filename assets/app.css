@@ -6333,45 +6333,6 @@ a.svc .mark, .ps-mini-poster, .pp-role-poster { backface-visibility: hidden; wil
 [data-kind="manhua"] { --k: var(--ruby); }
 [data-kind="ranobe"] { --k: var(--emerald); }
 
-/* Manga sahifasi: kadrlar (chapda baland — maskot, o'ngda keng va ikki kichik), orasida "qog'oz" chiziqlari;
-   har kadrda manga uslubidagi izoh qutisi (oq quti, qora chiziq). Qiyshiq oraliq — pastki ikki kadr o'rtasida. */
-.mg-page { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: 300px 210px 170px; }
-.mg-k-girl { grid-column: 1 / -1; grid-row: 1; }
-.mg-k-1 { grid-column: 1 / -1; grid-row: 2; }
-.mg-k-2 { grid-column: 1; grid-row: 3; }
-.mg-k-3 { grid-column: 2; grid-row: 3; }
-@media (min-width: 900px) {
-  .mg-page { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: 250px 230px; gap: 10px; }
-  .mg-k-girl { grid-column: 1 / 5; grid-row: 1 / 3; }
-  .mg-k-1 { grid-column: 5 / 13; grid-row: 1; }
-  .mg-k-2 { grid-column: 5 / 9; grid-row: 2; clip-path: polygon(0 0, 100% 0, calc(100% - 28px) 100%, 0 100%); margin-right: -14px; }
-  .mg-k-3 { grid-column: 9 / 13; grid-row: 2; clip-path: polygon(28px 0, 100% 0, 100% 100%, 0 100%); margin-left: -14px; }
-}
-.mg-k { position: relative; display: block; overflow: hidden; background: var(--fg-5); outline: 2px solid var(--fg); outline-offset: -2px; }
-.mg-k > img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; transition: transform .6s var(--ease); }
-a.mg-k:hover > img { transform: scale(1.04); }
-a.mg-k:focus-visible { outline-color: var(--p); }
-/* Maskot kadri: skrinton (nuqtali fon), qiz pastdan chiqib turadi */
-.mg-k-girl { background: radial-gradient(circle, var(--p-25) 1.2px, transparent 1.6px) 0 0 / 7px 7px, var(--bg); }
-.mg-k-girl > img { position: absolute; right: -6%; bottom: 0; width: auto; height: 118%; object-fit: contain; object-position: bottom right; transform: none; }
-@media (min-width: 900px) { .mg-k-girl > img { right: -14%; height: 108%; } }
-.mg-bubble {
-  position: absolute; left: 18px; top: 20px; z-index: 2; padding: 14px 18px; max-width: 58%; border-radius: 50%; text-align: center;
-  font-family: var(--display); font-weight: 700; font-size: 17px; line-height: 1.15; text-transform: uppercase; color: #111; background: #fff; border: 2px solid #111;
-}
-.mg-bubble::after { content: ""; position: absolute; right: 18%; bottom: -14px; width: 22px; height: 18px; background: #fff; border-right: 2px solid #111; clip-path: polygon(0 0, 100% 0, 100% 100%); transform: skewX(-24deg); }
-@media (min-width: 900px) { .mg-bubble { font-size: 20px; padding: 18px 24px; top: 28px; left: 22px; } }
-/* Izoh qutisi */
-.mg-box { position: absolute; left: 12px; bottom: 12px; z-index: 2; display: flex; flex-direction: column; gap: 2px; max-width: calc(100% - 24px); padding: 8px 12px; color: #111; background: #fff; border: 2px solid #111; box-shadow: 4px 4px 0 #111; }
-.mg-box small { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #555; }
-.mg-box b { font-family: var(--display); font-size: 15px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mg-box span { font-size: 12.5px; color: #444; }
-.mg-k-1 .mg-box b { font-size: 20px; }
-@media (min-width: 900px) { .mg-k-3 .mg-box { left: 40px; } }
-.mg-box-go { flex-direction: row; align-items: center; gap: 4px; font-weight: 700; font-size: 14px; transition: transform .2s, box-shadow .2s; }
-.mg-box-go:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--p); }
-.mg-box-go:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 #111; }
-
 /* Turlar qatori: rangli nuqta, nomi, soni */
 .mg-kr { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 2px 0; }
 .mg-kr a { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; color: var(--fg-60); transition: color .2s; }
@@ -6398,13 +6359,8 @@ a.mg-k:focus-visible { outline-color: var(--p); }
 .mg-rv-x { font-size: 13.5px; line-height: 1.5; color: var(--fg-60); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mg-rv-a { font-size: 12px; color: var(--fg-50); }
 
-/* Katalog: tur tablari */
-.mg-kinds { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-.mg-kinds::-webkit-scrollbar { display: none; }
-.mg-kind { --k: var(--p); flex: none; padding: 8px 16px; border-radius: 99px; font-weight: 700; font-size: 14px; border: 1px solid var(--fg-10); color: var(--fg-60); transition: color .2s, border-color .2s, background-color .2s; }
-.mg-kind:hover { color: var(--fg); border-color: var(--fg-20); }
-.mg-kind.is-on { color: #fff; background: var(--k); border-color: var(--k); }
-
+/* Katalog: tur (bittasi tanlanadi — doira belgi) */
+.ct-checks .chip-f:has(input[type="radio"])::before { border-radius: 50%; }
 /* Asar sahifasi: boblar (tez orada) va o'qish kartasi */
 .mg-soon { display: flex; align-items: flex-start; gap: 16px; padding: 20px; border-radius: 10px; border: 1px dashed var(--fg-20); background: var(--fg-5); }
 .mg-soon-ic { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 10px; background: var(--p-20); color: var(--p); }

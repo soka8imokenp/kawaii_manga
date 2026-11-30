@@ -173,15 +173,9 @@ impl Filters {
         p
     }
 
-    /// Nechta filtr tanlangan (qidiruv va tursiz — tur tablarda ko'rinadi) — telefondagi "Filtrlar" tugmasi nishoni.
+    /// Nechta filtr tanlangan (qidiruvsiz) — telefondagi "Filtrlar" tugmasi nishoni.
     pub fn active(&self) -> usize {
-        self.pairs().iter().filter(|(k, _)| *k != "q" && *k != "type").count()
-    }
-
-    /// Shu filtrlar, boshqa tur bilan (tablar havolasi).
-    fn url_kind(&self, kind: Option<Kind>) -> String {
-        let f = Filters { kind, page: 1, ..self.clone() };
-        f.url(1)
+        self.pairs().iter().filter(|(k, _)| *k != "q").count()
     }
 
     fn url_with(pairs: &[(&'static str, String)], sort: usize, page: u32) -> String {
@@ -533,15 +527,6 @@ fn page(
                         }
                     }
                 }
-                // Tur — tablar (oddiy havolalar: JS'siz ham ishlaydi; JS bo'lsa natijalar shu joyda almashadi)
-                nav.mg-kinds aria-label="Asar turi" {
-                    a.mg-kind.is-on[f.kind.is_none()] href=(f.url_kind(None)) data-kind="" { "Hammasi" }
-                    @for k in kinds::ALL {
-                        a.mg-kind.is-on[f.kind == Some(k)] href=(f.url_kind(Some(k))) data-kind=(k.key()) { (k.name()) }
-                    }
-                    @if let Some(k) = f.kind { input type="hidden" name="type" value=(k.key()) data-kind-input; }
-                    @else { input type="hidden" name="type" value="" disabled data-kind-input; }
-                }
                 label.ct-search {
                     (icon("search", "i-5"))
                     span.sr-only { "Qidiruv" }
@@ -683,6 +668,15 @@ pub(super) fn filters_with(f: &Filters, genres: &[Genre], tags: &[TagInfo], extr
                     output.ct-score-v data-ct-score-v { @if let Some(s) = f.score { (icon("star", "i-4")) (score_fmt(s)) "+" } @else { "Farqi yoʻq" } }
                 }
             }))
+            // Tur — bittasi tanlanadi (manhwa va manga API'da turlicha so'raladi, birga qo'shib bo'lmaydi)
+            (group("Turi", html! {
+                div.ct-checks {
+                    label.chip-f { input.sr-only type="radio" name="type" value="" checked[f.kind.is_none()]; span { "Hammasi" } }
+                    @for k in kinds::ALL {
+                        label.chip-f { input.sr-only type="radio" name="type" value=(k.key()) checked[f.kind == Some(k)]; span { (k.name()) } }
+                    }
+                }
+            }))
             (group("Holati", html! {
                 div.ct-checks.one { @for x in STATUSES { (check_chip("status", x, &label("status", x), f.statuses.contains(x))) } }
             }))
@@ -749,9 +743,9 @@ pub(super) fn chip_text(k: &str, v: &str, genres: &[Genre], tags: &[TagInfo]) ->
 fn results(f: &Filters, list: Option<&List<Card>>, genres: &[Genre], tags: &[TagInfo]) -> Markup {
     let pairs = f.pairs();
     html! {
-        @if pairs.iter().any(|(k, _)| *k != "type") {
+        @if !pairs.is_empty() {
             div.ct-active {
-                @for (k, v) in pairs.iter().filter(|(k, _)| *k != "type") {
+                @for (k, v) in &pairs {
                     a.ct-act.ex[k.ends_with("_not")] href=(f.url_without(k, v)) data-ct-rm={ (k) ":" (v) } title="Olib tashlash" {
                         span { (chip_text(k, v, genres, tags)) } (icon("x", "i-3_5"))
                     }
@@ -855,8 +849,7 @@ mod tests {
         for part in ["kind=manga", "country=KR", "sort=score", "page=3", "genre=3%2C17", "genre_not=4", "status=FINISHED", "year_from=2010", "score_min=7.5"] {
             assert!(q.contains(part), "{part} yo'q: {q}");
         }
-        // Tur tablarda — filtrlar soniga kirmaydi
-        assert_eq!(f.active(), 7);
+        assert_eq!(f.active(), 8);
     }
 
     #[test]
