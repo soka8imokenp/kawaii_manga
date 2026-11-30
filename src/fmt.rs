@@ -2,6 +2,14 @@
 
 use chrono::{DateTime, FixedOffset, Utc};
 
+/// RFC 3339 vaqtni hozirga nisbatan o'zbekcha yozadi. O'qib bo'lmasa — bo'sh qator.
+pub fn ago(iso: &str) -> String {
+    match DateTime::parse_from_rfc3339(iso) {
+        Ok(t) => ago_from(t, Utc::now()),
+        Err(_) => String::new(),
+    }
+}
+
 /// Bazadagi vaqt uchun ("3 kun oldin").
 pub fn ago_dt(t: DateTime<Utc>) -> String {
     ago_from(t.fixed_offset(), Utc::now())

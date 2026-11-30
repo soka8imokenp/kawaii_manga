@@ -16,6 +16,7 @@ mod fmt;
 mod guard;
 mod kinds;
 mod lists;
+mod news;
 mod rich;
 mod social;
 mod views;
@@ -217,6 +218,7 @@ mod tests {
             "Davom etmoqda",
             "Ranobe",
             "Manhwa",
+            "Yangiliklar",
             "Sharhlar",
         ] {
             assert!(html.contains(s), "{s} bo'limi yo'q");

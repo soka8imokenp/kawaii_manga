@@ -455,7 +455,7 @@ fn hero(b: &Bundle, cm: &Community) -> Markup {
         .min_by_key(|r| (r.title.format.as_deref() != Some("TV"), r.title.year.unwrap_or(9999)))
         .map(|r| &r.title);
     html! {
-        section.an-hero.mg-hero style=[banner.map(|v| format!("--bw:{};--bh:{}", v.width.max(1), v.height.max(1)))] {
+        section.an-hero style=[banner.map(|v| format!("--bw:{};--bh:{}", v.width.max(1), v.height.max(1)))] {
             div.an-mtop {
                 a.an-mbtn href="/" data-back aria-label="Ortga" { (icon("chevron-left", "i-5")) }
                 button.an-mbtn type="button" data-share aria-label="Ulashish" title="Ulashish" { (icon("share", "i-4_5")) }
