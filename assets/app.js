@@ -1,4 +1,4 @@
-// Kawaii Anime — sahifadagi kichik bezaklar. Hammasi ixtiyoriy: JS bo'lmasa ham sahifa to'liq o'qiladi.
+// Kawaii Manga — sahifadagi kichik bezaklar. Hammasi ixtiyoriy: JS bo'lmasa ham sahifa to'liq o'qiladi.
 // Freymvork yo'q; holat faqat DOM klasslarida. Harakatni kamaytirish yoqilgan bo'lsa avtomatik almashishlar o'chadi.
 (function () {
 "use strict";
@@ -2390,8 +2390,6 @@ track.addEventListener("pointerup", end);
 track.addEventListener("pointercancel", end);
 track.addEventListener("wheel", stop, { passive: true });
 track.addEventListener("touchstart", stop, { passive: true });
-// Havola va rasmni brauzer o'zi "ko'tarib" olib ketmasin (aks holda tortish o'rniga drag-and-drop boshlanadi)
-track.addEventListener("dragstart", function (e) { e.preventDefault(); });
 track.addEventListener("click", function (e) { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
 }
 if (window.ResizeObserver) { var ro = new ResizeObserver(update); ro.observe(track); if (track.firstElementChild) ro.observe(track.firstElementChild); if (window.kvPageSignal) window.kvPageSignal.addEventListener("abort", function () { ro.disconnect(); }); }
@@ -3795,7 +3793,6 @@ e.preventDefault();
 var kv = rm.dataset.ctRm, i = kv.indexOf(":"), k = kv.slice(0, i), v = kv.slice(i + 1);
 ct.querySelectorAll('[name="' + k + '"]').forEach(function (el) {
 if (el.type === "checkbox") { if (el.value === v) { el.checked = false; var c = el.closest(".chip-f.tri"); if (c) { el.name = c.dataset.tri; if (c.querySelector("[data-tag-rm]")) c.remove(); } } }
-else if (el.type === "radio") el.checked = el.value === "";
 else if (el.type === "range") { el.value = 0; showScore(el); }
 else el.value = "";
 });
@@ -3805,7 +3802,6 @@ if (e.target.closest("[data-ct-reset]")) {
 e.preventDefault();
 ct.querySelectorAll("input, select").forEach(function (el) {
 if (el.type === "checkbox") { el.checked = false; var c = el.closest(".chip-f.tri"); if (c) { el.name = c.dataset.tri; if (c.querySelector("[data-tag-rm]")) c.remove(); } }
-else if (el.type === "radio") el.checked = el.value === "";
 else if (el.type === "range") { el.value = 0; showScore(el); }
 else if (el.tagName === "SELECT") { el.selectedIndex = 0; if (el === sortSel && sortDd) sortDd.sync(); }
 else if (el.type !== "hidden") el.value = "";
@@ -4161,12 +4157,12 @@ return '<div class="skp skp-home"><div class="skp-feat">' + n(5, "skp-fc") + '</
 '<div class="skp-row">' + n(1, "skp-t w30") + '</div><div class="skp-strip">' + n(5, "skp-pb") + '</div>' +
 '<div class="skp-row">' + n(1, "skp-t w30") + '</div><div class="skp-cols">' + n(3, "skp-col") + '</div></div>';
 }
-if (/^\/anime\/[^/]+\/episode\//.test(path)) {
+if (/^\/manga\/[^/]+\/episode\//.test(path)) {
 // Epizod: anime qatori, pleyer (16:9) va ovoz paneli, epizodlar lentasi — haqiqiy klasslar bilan
 return '<div class="skp ep"><div class="ep-top">' + n(1, "skp-t w30") + '</div><div class="ep-stage has-vp"><div class="pl sk"></div><div class="vp">' + n(6, "skp-l") +
 '</div></div><div class="skp-row">' + n(8, "skp-tab") + '</div><div class="skp-lines">' + n(1, "skp-l w30") + n(1, "skp-t") + n(1, "skp-l w50") + '</div></div>';
 }
-if (path.indexOf("/anime/") === 0) {
+if (path.indexOf("/manga/") === 0) {
 // Haqiqiy sahifa klasslari (an-hero / an-banner / an-head / an-poster) — banner va poster har ekranda aynan
 // haqiqiysi o'lchamida (butun eni, 360/480/540 px), almashganda hech narsa sakramaydi
 // Telefonda banner — kontent ichidagi yumaloq karta (odatiy 4:1 nisbat bilan, haqiqiysiga yaqin)

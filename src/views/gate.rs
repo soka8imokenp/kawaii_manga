@@ -1,11 +1,11 @@
-//! Yosh cheklovi: ecchi, kattalar uchun (`nsfw_flags`) va 18+ asarlar sahifasi ochilishidan oldin ogohlantirish.
+//! Yosh cheklovi: ecchi, kattalar uchun (`nsfw_flags`) va 18+ animelar sahifasi ochilishidan oldin ogohlantirish.
 //!
 //! Sahifa o'rniga serverda ogohlantirish chiziladi — poster, banner, rasmlar umuman yuborilmaydi. Tug'ilgan sana
 //! (Steam'dagidek) va mas'uliyatni o'z zimmasiga olish tasdiqlangach, `POST /age` cookie qo'yadi va qaytaradi:
 //! - `kawaii_age` — tug'ilgan yil (18 dan kichik bo'lsa — shu seansda bunday sahifalar yopiq);
 //! - `kawaii_ok=1` — ogohlantirish qabul qilingan (seans davomida yoki "eslab qolish" bilan 24 soat).
 //!
-//! Ro'yxatlardagi (katalog, bog'liqlar) bunday asarlar posteri xira ko'rsatiladi; `kawaii_ok` bo'lsa JS
+//! Ro'yxatlardagi (katalog, bog'liqlar) bunday animelar posteri xira ko'rsatiladi; `kawaii_ok` bo'lsa JS
 //! xiralikni oladi (`html.age-ok`).
 
 use axum::Form;
@@ -109,7 +109,7 @@ const MONTHS: [&str; 12] = [
     "Noyabr", "Dekabr",
 ];
 
-/// Ogohlantirish sahifasi (asar sahifasi oʻrnida). Indekslanmaydi, keshlanmaydi.
+/// Ogohlantirish sahifasi (anime sahifasi o'rnida). Indekslanmaydi, keshlanmaydi.
 pub fn page(t: &Title, reasons: &[&str], acc: &Access, back: &str) -> Response {
     let year = chrono::Local::now().year();
     let body = html! {
@@ -118,21 +118,21 @@ pub fn page(t: &Title, reasons: &[&str], acc: &Access, back: &str) -> Response {
                 div.gate-top {
                     span.gate-badge { "18+" }
                 }
-                h1.gate-h { @if matches!(acc, Access::Minor) { "Bu sahifa siz uchun emas" } @else { "Ogohlantirish: kattalar uchun asar" } }
+                h1.gate-h { @if matches!(acc, Access::Minor) { "Bu sahifa siz uchun emas" } @else { "Ogohlantirish: kattalar uchun anime" } }
                 p.gate-name { (t.title) }
                 ul.gate-why { @for r in reasons { li { (icon("warning", "i-4")) (r) } } }
                 @if matches!(acc, Access::Minor) {
-                    p.gate-text { "Bu asar 18 yoshdan kattalar uchun moʻljallangan. Kiritgan tugʻilgan sanangizga koʻra, uni ochib boʻlmaydi." }
+                    p.gate-text { "Bu anime 18 yoshdan kattalar uchun moʻljallangan. Kiritgan tugʻilgan sanangizga koʻra, uni ochib boʻlmaydi." }
                     div.gate-actions { (back_link()) }
                 } @else {
                     p.gate-text {
-                        "Bu asarda uyatli, ochiq-sochiq yoki shafqatsiz sahnalar boʻlishi mumkin. Baʼzi bunday asarlarning syujeti va maʼnosi kuchli ishlangan boʻlsa-da, "
+                        "Bu animeda uyatli, ochiq-sochiq yoki shafqatsiz sahnalar boʻlishi mumkin. Baʼzi bunday asarlarning syujeti va maʼnosi kuchli ishlangan boʻlsa-da, "
                         b { "Kawaii ularni hammaga tavsiya qilmaydi va targʻib qilmaydi." }
                     }
                     div.gate-duty {
                         (icon("verified", "i-5"))
                         p {
-                            "Sahifani ochish — faqat sizning shaxsiy qaroringiz. Davom etsangiz, bu yerda va boblarda koʻrgan narsalaringiz uchun "
+                            "Sahifani ochish — faqat sizning shaxsiy qaroringiz. Davom etsangiz, bu yerda va epizodlarda koʻrgan narsalaringiz uchun "
                             b { "barcha masʼuliyat — shu jumladan diniy va axloqiy jihatdan — toʻliq oʻzingizda" }
                             " ekanini tasdiqlaysiz. Ochmaslik ham mumkin: ortga qaytish tugmasi pastda."
                         }
@@ -176,7 +176,7 @@ pub fn page(t: &Title, reasons: &[&str], acc: &Access, back: &str) -> Response {
     let mut r = layout::page(
         Meta {
             title: &title,
-            description: "Bu asar kattalar uchun: ochishdan oldin yoshingizni tasdiqlang.",
+            description: "Bu anime kattalar uchun: ochishdan oldin yoshingizni tasdiqlang.",
             path: back,
             crumbs: Vec::new(),
         },
@@ -215,9 +215,9 @@ fn age_on(today: chrono::NaiveDate, y: i32, m: u32, d: u32) -> Option<i32> {
     Some(a)
 }
 
-/// `POST /age` — sana va rozilikni qabul qiladi, cookie qoʻyib asar sahifasiga qaytaradi.
+/// `POST /age` — sana va rozilikni qabul qiladi, cookie qo'yib anime sahifasiga qaytaradi.
 pub async fn submit(headers: HeaderMap, Form(f): Form<GateForm>) -> Response {
-    // Faqat oʻz asar sahifamizga qaytamiz (boshqa saytga yo'naltirish mumkin emas)
+    // Faqat o'z anime sahifamizga qaytamiz (boshqa saytga yo'naltirish mumkin emas)
     let back = f
         .qaytish
         .as_deref()

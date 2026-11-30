@@ -3,7 +3,8 @@
 //! - `GET  /me/state?t=&c=&s=&f=&cm=&rv=` — kim kirgan, o'qilmagan bildirishnomalar va sahifadagi narsalarning holati
 //!   (saqlangan, sevimli, obuna, qo'ng'iroqcha, yoqtirilgan izoh/sharh). JSON.
 //! - `POST /me/mark` — saqlash / sevimli / qo'ng'iroqcha (`mark`, `id`, `on`).
-//! - `POST /manga/{id}/comments`, `/manga/{id}/reviews` — yozish (javob: HTML bo'lak).
+//! - `POST /fandub/{key}/subscribe` — obuna (kawaii-api'da; bekor qilinsa qo'ng'iroqcha ham o'chadi).
+//! - `POST /anime/{id}/comments`, `/anime/{id}/reviews` — yozish (javob: HTML bo'lak).
 //! - `POST /comments/{id}/like`, `/reviews/{id}/like`, `DELETE /comments/{id}`, `/reviews/{id}`.
 //! - `GET  /notifications` (telefonda sahifa), `GET /notifications/panel` (kompyuterda oyna — HTML bo'lak),
 //!   `POST /notifications/read`.
@@ -185,6 +186,32 @@ pub struct OnForm {
     on: Option<String>,
 }
 
+/// `POST /fandub/{key}/subscribe` — kawaii-api'ga uzatiladi.
+pub async fn subscribe(headers: HeaderMap, Path(key): Path<String>, Form(f): Form<OnForm>) -> Response {
+    let (s, pool) = match writer(&headers).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let on = f.on.as_deref() == Some("1");
+    let method = if on { reqwest::Method::POST } else { reqwest::Method::DELETE };
+    let key: String = key.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    match api::get().user_send(method, &format!("/fandubs/{key}/subscribe"), &s.token).await {
+        Ok((200..=299, v)) => {
+            if !on {
+                if let Some(id) = v.get("fandub_id").and_then(|x| x.as_i64()).or_else(|| key.parse().ok()) {
+                    let _ = social::set_mark(pool, s.claims.sub, Mark::Bell, id, false).await;
+                }
+            }
+            Json(json!({ "on": on, "subscribers": v.get("subscribers") })).into_response()
+        }
+        Ok((401, _)) => err(StatusCode::UNAUTHORIZED, "Kawaii ID bilan kiring"),
+        Ok((st, _)) => err(StatusCode::from_u16(st).unwrap_or(StatusCode::BAD_GATEWAY), "Obuna boʻlmadi"),
+        Err(e) => {
+            tracing::error!("obuna: {e}");
+            err(StatusCode::BAD_GATEWAY, "Vaqtincha ishlamayapti")
+        }
+    }
+}
 
 #[derive(Deserialize)]
 pub struct PostForm {
@@ -193,6 +220,20 @@ pub struct PostForm {
     episode: Option<i64>,
     spoiler: Option<String>,
     score: Option<i16>,
+}
+
+/// Forum muharriri (maqola, javob): kengaytirilgan ro'yxat bo'yicha (`rich::clean_full`). Faqat rasm yoki video
+/// bo'lgan post ham bo'sh hisoblanmaydi.
+pub(super) fn clean_full(body: &str, max: usize) -> Result<String, Response> {
+    let b = crate::rich::clean_full(body.trim());
+    let n = crate::rich::text_len(&b);
+    if n == 0 && !crate::rich::has_media(&b) {
+        return Err(err(StatusCode::BAD_REQUEST, "Matn boʻsh"));
+    }
+    if n > max || b.len() > max * 6 {
+        return Err(err(StatusCode::BAD_REQUEST, "Matn juda uzun"));
+    }
+    Ok(b)
 }
 
 /// Muharrir HTML'i: ruxsat etilgan uslublargacha tozalanadi (`crate::rich`); bo'sh yoki juda uzun bo'lsa — rad.
@@ -216,9 +257,9 @@ pub(super) fn html_part(m: Markup) -> Response {
         .into_response()
 }
 
-/// `POST /manga/{id}/comments` — yangi izoh yoki javob (`parent`).
+/// `POST /anime/{id}/comments` — yangi izoh yoki javob (`parent`); `episode` — epizod sahifasidagi izoh.
 pub async fn post_comment(headers: HeaderMap, Path(key): Path<String>, Form(f): Form<PostForm>) -> Response {
-    let Some(title) = super::title::parse_id(&key) else {
+    let Some(title) = super::anime::parse_id(&key) else {
         return err(StatusCode::NOT_FOUND, "Topilmadi");
     };
     let (s, pool) = match writer(&headers).await {
@@ -231,7 +272,7 @@ pub async fn post_comment(headers: HeaderMap, Path(key): Path<String>, Form(f): 
     };
     match social::add_comment(pool, s.claims.sub, title, f.episode, f.parent, &body, f.spoiler.is_some()).await {
         Ok(id) => match social::comment_by_id(pool, id).await {
-            Some(c) => html_part(super::title::comment(title, &c, f.parent.is_some())),
+            Some(c) => html_part(super::anime::comment(title, &c, f.parent.is_some())),
             None => err(StatusCode::INTERNAL_SERVER_ERROR, "Saqlanmadi"),
         },
         Err(social::WriteError::BadParent) => err(StatusCode::BAD_REQUEST, "Izoh topilmadi"),
@@ -242,9 +283,9 @@ pub async fn post_comment(headers: HeaderMap, Path(key): Path<String>, Form(f): 
     }
 }
 
-/// `POST /manga/{id}/reviews` — sharh (bor bo'lsa yangilanadi).
+/// `POST /anime/{id}/reviews` — sharh (bor bo'lsa yangilanadi).
 pub async fn post_review(headers: HeaderMap, Path(key): Path<String>, Form(f): Form<PostForm>) -> Response {
-    let Some(title) = super::title::parse_id(&key) else {
+    let Some(title) = super::anime::parse_id(&key) else {
         return err(StatusCode::NOT_FOUND, "Topilmadi");
     };
     let (s, pool) = match writer(&headers).await {
@@ -260,7 +301,7 @@ pub async fn post_review(headers: HeaderMap, Path(key): Path<String>, Form(f): F
     };
     match social::upsert_review(pool, s.claims.sub, title, score, &body, f.spoiler.is_some()).await {
         Ok(id) => match social::review_by_id(pool, id).await {
-            Some(r) => html_part(super::title::review(&r)),
+            Some(r) => html_part(super::anime::review(&r)),
             None => err(StatusCode::INTERNAL_SERVER_ERROR, "Saqlanmadi"),
         },
         Err(e) => {
@@ -312,6 +353,65 @@ pub async fn delete(headers: HeaderMap, kind: &str, Path(id): Path<i64>) -> Resp
     }
 }
 
+// ── Fandub baholari (kawaii-api'da — fandub kartasida reyting ham shu yerdan) ─────
+
+#[derive(Deserialize)]
+pub struct FandubReviewForm {
+    score: Option<i16>,
+    body: String,
+}
+
+fn fandub_key(key: &str) -> String {
+    key.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect()
+}
+
+/// `POST /fandub/{key}/review` — baho (0–10) va sharh (majburiy) → kawaii-api `PUT /fandubs/{key}/review`.
+pub async fn fandub_review(headers: HeaderMap, Path(key): Path<String>, Form(f): Form<FandubReviewForm>) -> Response {
+    let (s, _) = match writer(&headers).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let Some(score) = f.score.filter(|s| (0..=10).contains(s)) else {
+        return err(StatusCode::BAD_REQUEST, "Bahoni tanlang (0–10)");
+    };
+    let body = match clean(&f.body, 4000) {
+        Ok(b) => b,
+        Err(_) => return err(StatusCode::BAD_REQUEST, "Nega aynan shu bahoni berganingizni yozing"),
+    };
+    let key = fandub_key(&key);
+    match api::get().user_send_json(reqwest::Method::PUT, &format!("/fandubs/{key}/review"), &s.token, &json!({ "score": score, "body": body })).await {
+        Ok((200..=299, v)) => match serde_json::from_value::<api::FandubReview>(v["review"].clone()) {
+            Ok(r) => html_part(super::fandub::review(key.parse().unwrap_or(0), &r)),
+            Err(_) => err(StatusCode::BAD_GATEWAY, "Saqlanmadi"),
+        },
+        Ok((401, _)) => err(StatusCode::UNAUTHORIZED, "Kawaii ID bilan kiring"),
+        Ok((st, v)) => err(
+            StatusCode::from_u16(st).unwrap_or(StatusCode::BAD_GATEWAY),
+            v["error"]["message"].as_str().unwrap_or("Saqlanmadi"),
+        ),
+        Err(e) => {
+            tracing::error!("fandub bahosi: {e}");
+            err(StatusCode::BAD_GATEWAY, "Vaqtincha ishlamayapti")
+        }
+    }
+}
+
+/// `DELETE /fandub/{key}/review` — o'z bahosini o'chirish.
+pub async fn fandub_review_delete(headers: HeaderMap, Path(key): Path<String>) -> Response {
+    let (s, _) = match writer(&headers).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    match api::get().user_send(reqwest::Method::DELETE, &format!("/fandubs/{}/review", fandub_key(&key)), &s.token).await {
+        Ok((200..=299, _)) => Json(json!({ "ok": true })).into_response(),
+        Ok((st, _)) => err(StatusCode::from_u16(st).unwrap_or(StatusCode::BAD_GATEWAY), "Oʻchmadi"),
+        Err(e) => {
+            tracing::error!("fandub bahosi: {e}");
+            err(StatusCode::BAD_GATEWAY, "Vaqtincha ishlamayapti")
+        }
+    }
+}
+
 // ── Bildirishnomalar ─────────────────────────────────────────────────────────
 // Toifalar (`social::NTF_CATS`) tablari va sonlari, holat (o'qilgan/o'qilmagan), tartib, nom bo'yicha filtr,
 // sahifalash; "hammasini o'qildi", "hammasini o'chirish" va toifalarni o'chirish sozlamalari.
@@ -325,21 +425,44 @@ fn notification(n: &social::Notification) -> Markup {
     let i = |k: &str| d.get(k).and_then(|v| v.as_i64());
     // (havola, belgi, kimdan/sarlavha, matn, qaysi tayt/joyda, rasm)
     let (href, ic, title, text, place, img) = match n.kind.as_str() {
-        "new_chapter" => (
-            format!("{}#chapters", super::title::href(i("title_id").unwrap_or(0))),
-            "book",
-            s("team"),
-            format!("{}-bob chiqdi", s("chapter")),
-            s("title"),
-            s("poster"),
-        ),
+        "fandub_voice" => {
+            let ep = d.get("episode").and_then(|v| v.as_f64()).map(super::anime::episode_label).unwrap_or_default();
+            (
+                format!("{}/episode/{ep}", super::anime::href(i("title_id").unwrap_or(0))),
+                "volume",
+                s("fandub"),
+                format!("{ep}-epizodga yangi ovoz qoʻshildi"),
+                s("title"),
+                s("poster"),
+            )
+        }
         "comment_reply" => (
-            format!("{}#comments", super::title::href(i("title_id").unwrap_or(0))),
+            match (d.get("news_id").and_then(|v| v.as_str()), i("studio_id")) {
+                (Some(news), _) => format!("/news/{news}#comments"),
+                (None, Some(st)) => format!("{}#comments", super::studio::href(st)),
+                _ => format!("{}#comments", super::anime::href(i("title_id").unwrap_or(0))),
+            },
             "comment",
             "Izohingizga javob".to_string(),
             s("excerpt"),
             s("title"),
             s("poster"),
+        ),
+        "fandub_post" => (
+            format!("{}#post-{}", super::fandub::href(&s("slug"), i("fandub_id").unwrap_or(0)), i("post_id").unwrap_or(0)),
+            "t-dubbing",
+            s("fandub"),
+            s("excerpt"),
+            String::from("Yangi post"),
+            s("logo"),
+        ),
+        "forum_reply" => (
+            format!("/forum/{}?post={}", i("topic_id").unwrap_or(0), i("post_id").unwrap_or(0)),
+            "forum",
+            s("author"),
+            s("excerpt"),
+            s("subject"),
+            String::new(),
         ),
         _ => ("/".into(), "bell", s("title"), s("text"), String::new(), String::new()),
     };
@@ -676,5 +799,60 @@ pub async fn prefs(headers: HeaderMap, Form(f): Form<NtfPrefsForm>) -> Response 
     }
 }
 
+// ── Tomosha tarixi ───────────────────────────────────────────────────────────
 
+#[derive(Deserialize)]
+pub struct ProgressForm {
+    episode: i64,
+    title: i64,
+    pos: i32,
+    dur: i32,
+    anime: Option<String>,
+    name: Option<String>,
+    img: Option<String>,
+    href: Option<String>,
+}
 
+/// `POST /me/progress` — pleyer har ~30 s va pauzada yuboradi (kirgan bo'lsa).
+pub async fn progress(headers: HeaderMap, Form(f): Form<ProgressForm>) -> Response {
+    let (s, pool) = match writer(&headers).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let cut = |v: Option<String>, n: usize| v.unwrap_or_default().chars().take(n).collect::<String>();
+    // Faqat o'z saytimiz va CDN havolalari (boshqa joyga olib boradigan havola saqlanmaydi)
+    let href = cut(f.href, 200);
+    let img = cut(f.img, 300);
+    let p = social::Progress {
+        episode_id: f.episode,
+        title_id: f.title,
+        position: f.pos.max(0),
+        duration: f.dur.max(0),
+        info: json!({
+            "anime": cut(f.anime, 200),
+            "title": cut(f.name, 200),
+            "img": if img.starts_with("https://") { img } else { String::new() },
+            "href": if href.starts_with('/') && !href.starts_with("//") { href } else { String::new() },
+        }),
+        updated_at: chrono::Utc::now(),
+    };
+    match social::save_progress(pool, s.claims.sub, &p).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => {
+            tracing::error!("tarix: {e}");
+            err(StatusCode::INTERNAL_SERVER_ERROR, "Saqlanmadi")
+        }
+    }
+}
+
+/// `GET /me/history` — bosh sahifadagi "Tomosha tarixi" (HTML bo'lak; bo'sh bo'lsa — bo'sh javob).
+pub async fn history(headers: HeaderMap) -> Response {
+    let (Auth::In(s), Some(pool)) = (auth::auth(&headers), db::get()) else {
+        return html_part(html! {});
+    };
+    let list = social::history(pool, s.claims.sub, 16).await;
+    if list.is_empty() {
+        return html_part(html! {});
+    }
+    html_part(super::home::history(&list))
+}

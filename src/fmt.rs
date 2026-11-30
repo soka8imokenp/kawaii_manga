@@ -60,6 +60,7 @@ mod tests {
         assert_eq!(t("2026-11-03T12:00:00+05:00"), "3 kun oldin");
         assert_eq!(t("2026-05-20T07:56:12+00:00"), "5 oy oldin");
         assert_eq!(t("2024-10-01T00:00:00+00:00"), "2 yil oldin");
+        assert_eq!(ago("noto'g'ri"), "");
     }
 
     #[test]
@@ -236,5 +237,19 @@ mod tests_date {
         assert_eq!(date("2021"), "2021");
         assert_eq!(label("status", "RELEASING"), "Davom etmoqda");
         assert_eq!(label("relation", "NEW_KIND"), "NEW KIND");
+    }
+}
+
+/// Qisman sana: (yil, oy, kun) — borini. `15-iyun, 1986` / `15-iyun` / `iyun, 1986` / `1986`.
+pub fn partial_date(y: Option<i32>, m: Option<u32>, d: Option<u32>) -> Option<String> {
+    let month = m
+        .filter(|m| (1..=12).contains(m))
+        .map(|m| MONTHS[m as usize - 1]);
+    match (y, month, d.filter(|d| (1..=31).contains(d))) {
+        (Some(y), Some(m), Some(d)) => Some(format!("{d}-{m}, {y}")),
+        (None, Some(m), Some(d)) => Some(format!("{d}-{m}")),
+        (Some(y), Some(m), None) => Some(format!("{m}, {y}")),
+        (Some(y), None, _) => Some(y.to_string()),
+        _ => None,
     }
 }

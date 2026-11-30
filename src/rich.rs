@@ -19,6 +19,88 @@ static CLEANER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     b
 });
 
+/// Tekislash klasslari (bloklarda): o'rtada, o'ngda
+const ALIGN: [&str; 2] = ["al-c", "al-r"];
+
+/// YouTube video id: 11 belgi (harf, raqam, `-`, `_`)
+pub fn yt_id(v: &str) -> bool {
+    v.len() == 11 && v.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+}
+
+/// Forum (maqola, javob): qo'shimcha — sarlavhalar, ro'yxatlar, ajratuvchi chiziq, tekislash, rasm (faqat https)
+/// va YouTube video (`<div class="yt" data-yt="ID">` — ko'rsatishda `render_full` uni pleyerga aylantiradi).
+static CLEANER_FULL: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
+    let mut b = ammonia::Builder::empty();
+    b.tags(HashSet::from([
+        "b", "strong", "i", "em", "u", "s", "strike", "del", "br", "p", "div", "blockquote", "a", "span", "h2", "h3", "ul", "ol", "li", "hr", "img",
+    ]))
+    .tag_attributes(HashMap::from([("a", HashSet::from(["href"])), ("img", HashSet::from(["src", "alt"])), ("div", HashSet::from(["data-yt"]))]))
+    .allowed_classes(HashMap::from([
+        ("span", HashSet::from(["spoiler"])),
+        ("div", HashSet::from(["al-c", "al-r", "yt", "pic", "is-s", "is-m", "lnk", "srcs"])),
+        ("p", HashSet::from(ALIGN)),
+        ("h2", HashSet::from(ALIGN)),
+        ("h3", HashSet::from(ALIGN)),
+        ("blockquote", HashSet::from(ALIGN)),
+    ]))
+    .url_schemes(HashSet::from(["https", "http"]))
+    .link_rel(Some("nofollow noopener ugc"))
+    .set_tag_attribute_value("a", "target", "_blank")
+    .set_tag_attribute_value("img", "loading", "lazy")
+    .set_tag_attribute_value("img", "referrerpolicy", "no-referrer")
+    .attribute_filter(|el, attr, v| match (el, attr) {
+        // Rasm — faqat https (aralash kontent va kuzatuvsiz)
+        ("img", "src") => v.starts_with("https://").then(|| v.into()),
+        ("div", "data-yt") => yt_id(v).then(|| v.into()),
+        _ => Some(v.into()),
+    });
+    b
+});
+
+/// Forum matni: kengaytirilgan ro'yxat bo'yicha tozalash (yozishdan oldin va ko'rsatishda).
+pub fn clean_full(html: &str) -> String {
+    tidy_blocks(&CLEANER_FULL.clean(html).to_string())
+}
+
+/// Forum matnida rasm yoki video bormi (matnsiz, faqat video bo'lgan post ham bo'sh emas)
+pub fn has_media(html: &str) -> bool {
+    html.contains("<img") || html.contains("data-yt=")
+}
+
+/// Forumda ko'rsatish: tozalanadi, YouTube bloklari (`div[data-yt]`, ichidagi muqova bilan) — `youtube-nocookie`
+/// pleyeriga (id tozalashda tekshirilgan). Eski oddiy matn — `render` kabi.
+pub fn render_full(body: &str) -> PreEscaped<String> {
+    if !body.contains('<') {
+        return render(body);
+    }
+    let html = clean_full(body);
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html.as_str();
+    while let Some(i) = rest.find("<div") {
+        let Some(end) = rest[i..].find('>').map(|e| i + e + 1) else { break };
+        let tag = &rest[i..end];
+        let id = tag.split("data-yt=\"").nth(1).and_then(|t| t.split('"').next()).filter(|v| yt_id(v));
+        match id {
+            Some(id) => {
+                out.push_str(&rest[..i]);
+                // Blok ichida faqat muqova bo'ladi — birinchi `</div>` gacha
+                let close = rest[end..].find("</div>").map_or(rest.len(), |c| end + c + 6);
+                out.push_str(&format!(
+                    r#"<div class="yt-embed"><iframe src="https://www.youtube-nocookie.com/embed/{id}" title="YouTube video" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>"#
+                ));
+                rest = &rest[close..];
+            }
+            None => {
+                out.push_str(&rest[..end]);
+                rest = &rest[end..];
+            }
+        }
+    }
+    out.push_str(rest);
+    PreEscaped(out)
+}
+
+/// Ruxsat etilgan HTML'ga tozalash (yozishdan oldin va ko'rsatishda). Blok (iqtibos, paragraf) oldi va ortidagi
 /// bo'sh qatorlar olib tashlanadi — blokning o'z oralig'i bor, aks holda ikki baravar bo'shliq qoladi.
 pub fn clean(html: &str) -> String {
     tidy_blocks(&CLEANER.clean(html).to_string())
@@ -144,6 +226,21 @@ mod tests {
     #[test]
     fn no_double_gap_around_quotes() {
         assert_eq!(clean("a<br><br><blockquote>q</blockquote><br>b"), "a<blockquote>q</blockquote>b");
+    }
+
+    #[test]
+    fn forum_keeps_layout_and_embeds_youtube_only() {
+        let html = r#"<h2 class="al-c">Sarlavha</h2><p class="al-r x">o'ng</p><ul><li>bir</li></ul><hr><div class="pic"><img src="https://cdn.kawaii.uz/a.jpg" onerror="x"></div><img src="http://evil.test/a.jpg"><div class="yt" data-yt="dQw4w9WgXcQ"><img src="https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"></div><div class="yt" data-yt="bad id<>"></div><iframe src="https://evil.test"></iframe>"#;
+        let c = clean_full(html);
+        assert!(c.contains(r#"<h2 class="al-c">"#) && c.contains(r#"<p class="al-r">"#) && c.contains("<li>bir</li>") && c.contains("<hr>"));
+        assert!(c.contains(r#"src="https://cdn.kawaii.uz/a.jpg""#) && !c.contains("onerror") && !c.contains("evil.test"));
+        assert!(has_media(&c));
+        let r = render_full(html).0;
+        assert_eq!(r.matches("youtube-nocookie.com/embed/dQw4w9WgXcQ").count(), 1);
+        assert!(!r.contains("<iframe src=\"https://evil") && !r.contains("bad id"));
+        // Oddiy izohlarda bular o'tmaydi
+        let short = clean(html);
+        assert!(!short.contains("<h2") && !short.contains("<img") && !short.contains("data-yt"));
     }
 
     #[test]

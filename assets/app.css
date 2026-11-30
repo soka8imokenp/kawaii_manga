@@ -1,4 +1,4 @@
-/* Kawaii Anime — bitta CSS fayl (build.rs kichraytiradi, xeshlaydi va siqadi).
+/* Kawaii Manga — bitta CSS fayl (build.rs kichraytiradi, xeshlaydi va siqadi).
    Dizayn: frontend-vercel bosh sahifasi. Ranglar va o'lchamlar tokenlarda; "fg-N" — matn rangining N% shaffof varianti.
    Mobil birinchi: asosiy uslub telefon uchun, @media (min-width) — katta ekranlar. */
 
@@ -6325,47 +6325,3 @@ a.svc .mark, .ps-mini-poster, .pp-role-poster { backface-visibility: hidden; wil
   .fw-src-l li [data-t] { grid-column: 2; }
   .fw-src-l li button { grid-column: 3; grid-row: 1; }
 }
-
-/* ── Kawaii Manga: bosh sahifa, katalog turlari, asar sahifasi ─────────────────────────────────────────────
-   Tur ranglari: manga — binafsha, manhwa — ko'k, manhua — qizil, ranobe — yashil. */
-[data-kind="manga"] { --k: var(--p); }
-[data-kind="manhwa"] { --k: var(--blue); }
-[data-kind="manhua"] { --k: var(--ruby); }
-[data-kind="ranobe"] { --k: var(--emerald); }
-
-/* Turlar qatori: rangli nuqta, nomi, soni */
-.mg-kr { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 2px 0; }
-.mg-kr a { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; color: var(--fg-60); transition: color .2s; }
-.mg-kr a:hover { color: var(--fg); }
-.mg-kr i { width: 8px; height: 8px; border-radius: 50%; background: var(--k); }
-.mg-kr span { font-size: 12.5px; font-weight: 500; color: var(--fg-50); }
-
-/* Javon: suriladigan kartalar qatori */
-.mg-shelf > .ct-card { flex: 0 0 132px; scroll-snap-align: start; }
-@media (min-width: 768px) { .mg-shelf > .ct-card { flex-basis: 156px; } }
-@media (min-width: 1200px) { .mg-shelf > .ct-card { flex-basis: calc((100% - 7 * 8px) / 8); } }
-
-/* So'nggi sharhlar */
-.mg-rvs { display: grid; gap: 8px; }
-@media (min-width: 900px) { .mg-rvs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.mg-rv { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding: 10px; border-radius: 8px; border: 1px solid var(--fg-10); transition: border-color .25s; }
-.mg-rv:hover { border-color: var(--p-50); }
-.mg-rv-p { width: 56px; aspect-ratio: 2 / 3; border-radius: var(--r-sm); overflow: hidden; background: var(--fg-10); }
-.mg-rv-p img { width: 100%; height: 100%; object-fit: cover; }
-.mg-rv-b { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.mg-rv-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.mg-rv-h b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mg-rv-h .rvw-score { font-size: 14px; padding: 2px 8px; }
-.mg-rv-x { font-size: 13.5px; line-height: 1.5; color: var(--fg-60); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.mg-rv-a { font-size: 12px; color: var(--fg-50); }
-
-/* Katalog: tur (bittasi tanlanadi — doira belgi) */
-.ct-checks .chip-f:has(input[type="radio"])::before { border-radius: 50%; }
-/* Asar sahifasi: boblar (tez orada) va o'qish kartasi */
-.mg-soon { display: flex; align-items: flex-start; gap: 16px; padding: 20px; border-radius: 10px; border: 1px dashed var(--fg-20); background: var(--fg-5); }
-.mg-soon-ic { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 10px; background: var(--p-20); color: var(--p); }
-.mg-soon h3 { font-family: var(--display); font-size: 16px; font-weight: 600; margin-bottom: 6px; }
-.mg-soon p { font-size: 14px; line-height: 1.6; color: var(--fg-60); }
-.mg-soon b { color: var(--fg); }
-.mg-read-t { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--p); }
-.mg-read p.muted { font-size: 13.5px; line-height: 1.55; }

@@ -188,6 +188,7 @@ struct Service {
     counts: lists::Counts,
     entries: Vec<lists::Entry>,
     characters: Vec<crate::api::CharacterInfo>,
+    studios: Vec<crate::api::StudioInfo>,
     comments: Vec<(lists::MyComment, String, String)>,
     activity: Vec<(i64, i64)>,
     history: Vec<crate::social::Progress>,
@@ -197,34 +198,42 @@ impl Service {
     async fn load(account: Option<uuid::Uuid>) -> Self {
         let (Some(db), Some(account)) = (crate::db::get(), account) else { return Self::default() };
         use crate::social::{Mark, history, library};
-        let (counts, mut entries, chars, comments, activity, history) = tokio::join!(
+        let (counts, mut entries, chars, studios, comments, activity, history) = tokio::join!(
             lists::counts(db, account),
             lists::entries(db, account),
             library(db, account, Mark::FavCharacter, 24),
+            library(db, account, Mark::FavStudio, 24),
             lists::my_comments(db, account, 30),
             lists::activity(db, account),
             history(db, account, 12)
         );
         let api = crate::api::get();
-        let (_, characters, comments) = tokio::join!(
+        let (_, characters, studios, comments) = tokio::join!(
             lists::fill_missing(db, account, &mut entries),
             async { futures::future::join_all(chars.into_iter().map(|id| api.character(id))).await.into_iter().filter_map(Result::ok).collect::<Vec<_>>() },
+            async { futures::future::join_all(studios.into_iter().map(|id| api.studio(id))).await.into_iter().filter_map(Result::ok).collect::<Vec<_>>() },
             comment_targets(comments)
         );
-        Self { counts, entries, characters, comments, activity, history }
+        Self { counts, entries, characters, studios, comments, activity, history }
     }
 }
 
-/// Izoh qayerga yozilgani: (havola, nomi) — asar nomi kawaii-api'dan
+/// Izoh qayerga yozilgani: (havola, nomi) — anime/studiya nomi kawaii-api'dan, yangilik — namunaviy ma'lumotdan
 async fn comment_targets(list: Vec<lists::MyComment>) -> Vec<(lists::MyComment, String, String)> {
     let api = crate::api::get();
+    let news = crate::data::news();
     let names = futures::future::join_all(list.iter().map(|c| async {
-        match c.title_id {
-            Some(t) => {
-                let name = api.title(t).await.map(|t| t.title).unwrap_or_else(|_| "Asar".into());
-                (super::title::href(t), name)
-            }
-            None => ("/".into(), String::new()),
+        if let Some(t) = c.title_id {
+            let name = api.title(t).await.map(|t| t.title).unwrap_or_else(|_| "Anime".into());
+            (super::anime::href(t), name)
+        } else if let Some(n) = &c.news_id {
+            let name = news.iter().find(|x| x.id == n).map_or("Yangilik".to_string(), |x| x.title.to_string());
+            (format!("/news/{n}"), name)
+        } else if let Some(st) = c.studio_id {
+            let name = api.studio(st).await.map(|s| s.name).unwrap_or_else(|_| "Studiya".into());
+            (super::studio::href(st), name)
+        } else {
+            ("/".into(), String::new())
         }
     }))
     .await;
@@ -466,7 +475,7 @@ fn page(p: &Profile, own: bool, s: &Service) -> Markup {
         ("Soat", num(hours as u64)),
         ("Izoh", num(c.comments as u64)),
     ];
-    let favs = s.entries.iter().filter(|e| e.fav).count() as i64 + s.characters.len() as i64;
+    let favs = s.entries.iter().filter(|e| e.fav).count() as i64 + s.characters.len() as i64 + s.studios.len() as i64;
     let tabs = [
         ("lists", "Animelar", Some(s.entries.len() as i64), lists_view(own, &s.entries)),
         ("favorites", "Sevimlilar", Some(favs), favorites_view(s)),
@@ -490,7 +499,7 @@ fn moment(entries: &[lists::Entry]) -> Markup {
                 @for (i, e) in list.iter().enumerate() {
                     @let total = e.n("episodes");
                     @let pct = total.filter(|t| *t > 0).map_or(0, |t| (e.done * 100 / t).clamp(0, 100));
-                    a.prf-now href=(super::title::href(e.title_id)) style={ "--n:" (i) } {
+                    a.prf-now href=(super::anime::href(e.title_id)) style={ "--n:" (i) } {
                         span.prf-now-img { @if !e.s("poster").is_empty() { img src=(e.s("poster")) alt="" loading="lazy" decoding="async"; } }
                         span.prf-now-t { (e.s("title")) }
                         @if e.status.is_some() && !e.fav || e.done > 0 {
@@ -606,12 +615,12 @@ fn lists_view(own: bool, entries: &[lists::Entry]) -> Markup {
                             data-title=(e.s("title").to_lowercase()) data-added=(ts(e.added_at)) data-upd=(ts(e.updated_at)) data-watched=(e.watched_at.map_or(0, ts))
                             data-score=(e.info.get("score").and_then(|v| v.as_f64()).unwrap_or(0.0)) data-year=(e.n("year").unwrap_or(0)) {
                             @if own { label.lst-check { input type="checkbox" data-pl-pick aria-label="Tanlash"; } }
-                            a.lst-poster href=(super::title::href(e.title_id)) tabindex="-1" aria-hidden="true" {
+                            a.lst-poster href=(super::anime::href(e.title_id)) tabindex="-1" aria-hidden="true" {
                                 @if !e.s("poster").is_empty() { img src=(e.s("poster")) alt="" loading="lazy" decoding="async"; }
                                 @if let Some(sc) = e.info.get("score").and_then(|v| v.as_f64()).filter(|v| *v > 0.0) { span.lst-score { (format!("{sc:.1}")) } }
                             }
                             div.lst-body {
-                                a.lst-name href=(super::title::href(e.title_id)) { (e.s("title")) }
+                                a.lst-name href=(super::anime::href(e.title_id)) { (e.s("title")) }
                                 span.lst-meta {
                                     @if !e.s("format").is_empty() { span { (label("format", e.s("format"))) } }
                                     @if let Some(y) = e.n("year") { span { (y) } }
@@ -661,7 +670,7 @@ fn favorites_view(s: &Service) -> Markup {
                 @else {
                     div.prf-posters.is-row data-more-box {
                         @for e in &favs {
-                            a.prf-poster href=(super::title::href(e.title_id)) {
+                            a.prf-poster href=(super::anime::href(e.title_id)) {
                                 span.prf-poster-img { @if !e.s("poster").is_empty() { img src=(e.s("poster")) alt="" loading="lazy" decoding="async"; } }
                                 span.prf-poster-t { (e.s("title")) }
                             }
@@ -675,10 +684,20 @@ fn favorites_view(s: &Service) -> Markup {
                 @else {
                     div.prf-posters.is-row data-more-box {
                         @for c in &s.characters {
-                            a.prf-poster href=(super::layout::character_href(c.id)) data-no-spa {
+                            a.prf-poster href=(super::people::character_href(c.id)) {
                                 span.prf-poster-img.is-ch { @if let Some(v) = c.image.as_ref().and_then(|i| i.small()) { img src=(v.url) alt="" loading="lazy" decoding="async"; } }
                                 span.prf-poster-t { (c.name) }
                             }
+                        }
+                    }
+                }
+            }
+            @if !s.studios.is_empty() {
+                section.prf-sec {
+                    div.prf-sec-h { h2 { "Studiyalar" } span.mono { (s.studios.len()) } }
+                    div.prf-studios {
+                        @for st in &s.studios {
+                            a.prf-studio href=(super::studio::href(st.id)) { (super::studio::logo(st.logo.as_ref(), &st.name, "st-logo-sm", false)) span { (st.name) } }
                         }
                     }
                 }
@@ -751,7 +770,7 @@ fn activity_view(s: &Service) -> Markup {
                         @for h in &s.history {
                             @let pct = if h.duration > 0 { (h.position as i64 * 100 / h.duration as i64).clamp(0, 100) } else { 0 };
                             @let info = |k: &str| h.info.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            a.prf-ep href=(if info("href").is_empty() { super::title::href(h.title_id) } else { info("href") }) {
+                            a.prf-ep href=(if info("href").is_empty() { super::anime::href(h.title_id) } else { info("href") }) {
                                 span.prf-ep-img { @if !info("img").is_empty() { img src=(info("img")) alt="" loading="lazy" decoding="async"; } i style={ "width:" (pct) "%" } {} }
                                 span.prf-ep-t { b { (info("anime")) } span { (info("title")) } small.mono { (crate::fmt::ago_dt(h.updated_at)) } }
                             }

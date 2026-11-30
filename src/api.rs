@@ -578,13 +578,20 @@ impl<T> List<T> {
     }
 }
 
-/// Asar sahifasi uchun hammasi (manga, manhva, ranobe).
+/// Anime sahifasi uchun hammasi.
 #[derive(Clone, Default)]
 pub struct Bundle {
     pub title: Title,
+    pub episodes: List<Episode>,
     pub characters: List<Character>,
     pub staff: List<Staff>,
     pub relations: List<Relation>,
+    pub images: List<GalleryImage>,
+    pub streaming: List<Streaming>,
+    pub themes: List<Theme>,
+    pub trailers: List<Trailer>,
+    pub promos: List<Promo>,
+    pub fandubs: List<TitleFandub>,
 }
 
 /// Janr (katalog filtri uchun).
@@ -1288,12 +1295,44 @@ impl Api {
                 };
             }
         };
-        let (characters, staff, relations) = futures::join!(
+        let (
+            episodes,
+            characters,
+            staff,
+            relations,
+            images,
+            streaming,
+            themes,
+            trailers,
+            promos,
+            fandubs,
+        ) = futures::join!(
+            self.section(format!("{base}/episodes")),
             self.section(format!("{base}/characters?limit={PAGE}")),
             self.section(format!("{base}/staff?limit={PAGE}")),
             self.section(format!("{base}/relations")),
+            self.section(format!("{base}/images")),
+            self.section(format!("{base}/streaming")),
+            self.section(format!("{base}/themes")),
+            self.section(format!("{base}/trailers")),
+            self.section(format!("{base}/promos")),
+            self.section(format!("{base}/fandubs")),
         );
-        let bundle = Arc::new(Bundle { title, characters, staff, relations });
+        let mut episodes = episodes;
+        apply_site_policy(&mut episodes);
+        let bundle = Arc::new(Bundle {
+            title,
+            episodes,
+            characters,
+            staff,
+            relations,
+            images,
+            streaming,
+            themes,
+            trailers,
+            promos,
+            fandubs,
+        });
         let mut c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if c.len() >= MAX_ENTRIES {
             // Eng eskisi chiqariladi
@@ -1358,7 +1397,7 @@ impl Api {
         }
         let enc: String = form_urlencoded::byte_serialize(key.as_bytes()).collect();
         let (tp, fp) = (
-            format!("/titles?kind=anime&limit=8&q={enc}"),
+            format!("/titles?kind=manga&limit=8&q={enc}"),
             format!("/fandubs?limit=6&q={enc}"),
         );
         let (titles, fandubs) = futures::join!(

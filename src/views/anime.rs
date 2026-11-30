@@ -1,9 +1,9 @@
-//! Asar sahifasi (`/manga/{id}` — manga, manhwa, manhua, ranobe): banner va nom, chapda poster va tugmalar, o'ngda
-//! tablar — Asosiy (tavsif, teglar, anime moslashuvlari, bog'liq asarlar), Boblar, Personajlar, Mualliflar, Izohlar,
-//! Sharhlar. Tab bosilganda kontent shu joyda almashadi.
+//! Anime sahifasi (`/anime/{id}`): banner va nom, chapda poster va tugmalar, o'ngda tablar — Asar haqida (tavsif,
+//! janrlar, qisqa ma'lumot, teglar), Epizodlar, Treylerlar, Personajlar, Jamoa, Musiqa, Izohlar, Sharhlar. Tab
+//! bosilganda kontent shu joyda almashadi. Pastda — bog'liq anime'lar va baholar.
 //!
-//! Sahifa keshlanadi (`PageCache`, har asar alohida), ma'lumot — `api::Api` keshida. Personaj va odam sahifalari
-//! anime.kawaii.uz'da (ma'lumot bir xil — kawaii-api), anime moslashuvlari ham o'sha yerga olib boradi.
+//! Sahifa keshlanadi (`PageCache`, har anime alohida), ma'lumot — `api::Api` keshida. Personajlar va jamoaning
+//! keyingi sahifalari HTML bo'lak sifatida (`/anime/{id}/characters?page=2`) JS bilan qo'shiladi.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -17,7 +17,10 @@ use serde::Deserialize;
 use super::gate;
 use super::icons::icon;
 use super::layout::{self, Meta};
-use crate::api::{self, Bundle, Card, Character, Image, Staff, Title};
+use super::player;
+use crate::api::{
+    self, Bundle, Card, Character, Episode, Image, Staff, Title,
+};
 use crate::cache::PageCache;
 use crate::social;
 use crate::fmt::{date, label, num};
@@ -31,7 +34,7 @@ pub fn parse_id(key: &str) -> Option<i64> {
     digits.parse().ok().filter(|n| *n > 0)
 }
 
-/// Har asar uchun alohida sahifa keshi (oldindan siqilgan).
+/// Har anime uchun alohida sahifa keshi (oldindan siqilgan).
 fn page_cache(id: i64) -> Arc<PageCache> {
     static CACHES: OnceLock<Mutex<HashMap<i64, Arc<PageCache>>>> = OnceLock::new();
     let mut m = CACHES
@@ -52,7 +55,7 @@ pub async fn handler(Path(key): Path<String>, headers: HeaderMap) -> Response {
     };
     match api::get().bundle(id).await {
         Ok(b) => {
-            // Kattalar uchun asar: ruxsat bo'lmasa sahifa o'rniga ogohlantirish (rasmlar umuman yuborilmaydi)
+            // Kattalar uchun anime: ruxsat bo'lmasa sahifa o'rniga ogohlantirish (rasmlar umuman yuborilmaydi)
             let why = gate::reasons(&b.title);
             if !why.is_empty() {
                 let acc = gate::access(&headers);
@@ -69,7 +72,7 @@ pub async fn handler(Path(key): Path<String>, headers: HeaderMap) -> Response {
         }
         Err(api::Error::NotFound) => layout::not_found(),
         Err(api::Error::Unavailable(e)) => {
-            tracing::error!("asar {id}: kawaii-api ishlamayapti: {e}");
+            tracing::error!("anime {id}: kawaii-api ishlamayapti: {e}");
             unavailable()
         }
     }
@@ -83,12 +86,12 @@ pub struct PageQuery {
 /// Personajlar / jamoa sahifasi: bir sahifada nechta (kawaii-api sahifasi 24 — ikkitasi birga).
 const FULL_PER_PAGE: u32 = 48;
 
-/// `GET /manga/{id}/characters?page=N` — asarning hamma personajlari.
+/// `GET /anime/{id}/characters?page=N` — animening hamma personajlari (ovoz aktyorlari bilan).
 pub async fn characters_page(Path(key): Path<String>, Query(q): Query<PageQuery>) -> Response {
     people_page(&key, q.page.unwrap_or(1), true).await
 }
 
-/// `GET /manga/{id}/staff?page=N` — mualliflar, tarjimonlar, nashr jamoasi.
+/// `GET /anime/{id}/staff?page=N` — anime ustida ishlaganlarning hammasi.
 pub async fn staff_page(Path(key): Path<String>, Query(q): Query<PageQuery>) -> Response {
     people_page(&key, q.page.unwrap_or(1), false).await
 }
@@ -99,7 +102,7 @@ async fn people_page(key: &str, page: u32, chars: bool) -> Response {
         Ok(b) => b,
         Err(api::Error::NotFound) => return layout::not_found(),
         Err(api::Error::Unavailable(e)) => {
-            tracing::error!("asar {id}: kawaii-api ishlamayapti: {e}");
+            tracing::error!("anime {id}: kawaii-api ishlamayapti: {e}");
             return unavailable();
         }
     };
@@ -141,10 +144,26 @@ async fn people_page(key: &str, page: u32, chars: bool) -> Response {
                     }
                 }
                 (body)
-                (super::ui::pager(|p| if p > 1 { format!("{base}?page={p}") } else { base.clone() }, page, pages))
+                (super::fandub::pager(|p| if p > 1 { format!("{base}?page={p}") } else { base.clone() }, page, pages))
             }
         },
     )
+}
+
+fn fragment(body: Markup, next: Option<u32>) -> Response {
+    let mut h = HeaderMap::new();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    h.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=600"),
+    );
+    if let Some(n) = next {
+        h.insert("x-next-page", HeaderValue::from(n));
+    }
+    (h, body.into_string()).into_response()
 }
 
 pub(super) fn unavailable() -> Response {
@@ -174,6 +193,11 @@ pub fn href(id: i64) -> String {
     format!("/manga/{id}")
 }
 
+/// Asar havolasi turi bo'yicha: anime — anime.kawaii.uz'da, manga/ranobe — shu saytda.
+pub fn kind_href(kind: &str, id: i64) -> String {
+    if kind == "anime" { super::layout::anime_href(id) } else { href(id) }
+}
+
 pub(super) fn img(i: Option<&api::ImgVariant>, alt: &str, eager: bool) -> Markup {
     match i {
         Some(v) => html! {
@@ -199,6 +223,13 @@ pub(super) fn avatar(image: Option<&Image>, name: &str, class: &str) -> Markup {
     }
 }
 
+/// Logotiplar balandligi emas, yuzasi bo'yicha tenglashtiriladi: kenglik √(en/bo'y) ga proporsional. Shunda keng
+/// (JJK) va kvadratroq (Fire Force) logotiplar ko'zga bir xil kattalikda ko'rinadi. CSS: `width: calc(var(--lw) * k)`.
+pub(super) fn logo_style(w: u32, h: u32) -> String {
+    let ratio = if h == 0 { 1.0 } else { w as f64 / h as f64 };
+    format!("--lw:{:.3}", ratio.sqrt())
+}
+
 pub(super) fn score_fmt(s: f32) -> String {
     format!("{s:.2}")
         .trim_end_matches('0')
@@ -209,6 +240,14 @@ pub(super) fn score_fmt(s: f32) -> String {
 /// Matnni xatboshilarga bo'lish (bo'sh qator — yangi xatboshi, oddiy qator ko'chishi — `<br>`).
 fn paragraphs(text: &str) -> Markup {
     super::ui::paragraphs(text)
+}
+
+pub(super) fn episode_label(n: f64) -> String {
+    if n.fract() == 0.0 {
+        format!("{}", n as i64)
+    } else {
+        format!("{n}")
+    }
 }
 
 /// Ochish/yopish tugmasi: eng yaqin `[data-clp]` konteynerga `cls` klassini qo'yadi/oladi, yozuvi almashadi.
@@ -255,38 +294,39 @@ pub struct Community {
     pub comments_total: i64,
     pub reviews_total: i64,
     pub rating: social::Rating,
+    /// Forumdagi shu animega biriktirilgan mavzular (so'nggi faollik bo'yicha)
+    pub forum: Vec<crate::forum::Topic>,
 }
 
 impl Community {
     pub async fn load(id: i64) -> Self {
         let Some(db) = crate::db::get() else { return Self::default() };
         // Izoh va sharhlar ro'yxati sahifa bilan kelmaydi — tab ochilganda yuklanadi (`app.js` `[data-lazy]`)
-        let (comments_total, reviews_total, rating) = tokio::join!(
+        let (comments_total, reviews_total, rating, forum) = tokio::join!(
             social::comments_total(db, id, None),
             social::reviews_total(db, id),
             social::rating(db, id),
+            crate::forum::topics_for_title(db, id, 10)
         );
-        Self { comments_total, reviews_total, rating }
+        Self { comments_total, reviews_total, rating, forum }
     }
 }
 
 pub fn render(b: &Bundle, cm: &Community) -> String {
     let t = &b.title;
-    let kind = Kind::of(t);
     let uz = uz_description(t);
     let meta_desc: String = uz
         .map(|d| d.chars().take(180).collect::<String>())
-        .unwrap_or_else(|| format!("{} — oʻzbekcha {}, Kawaii", t.title, kind.name().to_lowercase()));
-    let page_title = format!("{} — {} — Kawaii", t.title, kind.name());
+        .unwrap_or_else(|| format!("{} — oʻzbekcha manga, Kawaii", t.title));
+    let page_title = format!("{} — Kawaii", t.title);
     let path = href(t.id);
     let has = Has::of(b);
-    let catalog = format!("/catalog?type={}", kind.key());
     layout::render(
         Meta {
             title: &page_title,
             description: &meta_desc,
             path: &path,
-            crumbs: vec![layout::Crumb::link(kind.plural(), catalog), layout::Crumb::here(b.title.title.clone())],
+            crumbs: vec![layout::Crumb::link("Katalog", "/catalog"), layout::Crumb::here(b.title.title.clone())],
         },
         html! {
             (hero(b, cm))
@@ -297,40 +337,55 @@ pub fn render(b: &Bundle, cm: &Community) -> String {
                 div.an-grid {
                     div.an-main {
                         (mobile_facts(b))
+                        @if let Some(n) = &t.next_airing { (next_airing(n)) }
                         (about(t, uz))
-                        @if has.anime { (adaptations(b)) }
                         @if has.relations { (relations(b)) }
                         (mobile_rating(b, cm))
                     }
-                    aside.an-side { (info(b)) (reading(t)) }
+                    aside.an-side { (info(b)) }
                 }
             }
             div.an-view data-view="chapters" role="tabpanel" aria-label="Boblar" hidden { (chapters(t)) }
+            @if has.episodes { div.an-view data-view="episodes" role="tabpanel" aria-label="Epizodlar" hidden { (episodes(b)) } }
+            @if has.trailer { div.an-view data-view="trailers" role="tabpanel" aria-label="Treylerlar" hidden { (trailers(b)) } }
             @if has.characters { div.an-view data-view="characters" role="tabpanel" aria-label="Personajlar" hidden { (characters(b)) } }
-            @if has.staff { div.an-view data-view="staff" role="tabpanel" aria-label="Mualliflar" hidden { (staff_section(b)) } }
+            @if has.staff { div.an-view data-view="staff" role="tabpanel" aria-label="Jamoa" hidden { (staff_section(b)) } }
+            @if has.themes { div.an-view data-view="music" role="tabpanel" aria-label="Musiqa" hidden { (themes(b)) } }
             (community_views(t.id, cm))
             }
+            (super::episode::notify_dialog(b))
+            // Telefon: pastdan chiqadigan oynalar ostidagi qorong'i fon
+            div.ep-scrim data-ep-close {}
         },
     )
 }
 
 // ── Telefon uchun qismlar (kompyuterda ko'rinmaydi — u yerda bular yon ustunda va bosh qismda) ─────────────
 
-/// Qisqa ma'lumot — yonga suriladigan qator (turi, holati, boblar, tomlar, nashr, muallif, …) va yosh + janrlar.
+/// Qisqa ma'lumot — yonga suriladigan qator (turi, holati, epizodlar, efir, studiya, …) va yosh + janrlar.
 fn mobile_facts(b: &Bundle) -> Markup {
     let t = &b.title;
-    let authors = authors(b);
+    let studios: Vec<&api::Studio> = t.studios.iter().filter(|s| s.role == "studio").collect();
     let cells: Vec<(&str, Markup)> = [
         ("Turi", Some(html! { (Kind::of(t).name()) })),
         ("Holati", t.status.as_deref().map(|s| html! { span.(if s == "RELEASING" { "t-live" } else { "" }) { (label("status", s)) } })),
         ("Boblar", t.chapters.map(|n| html! { (n) })),
         ("Tomlar", t.volumes.map(|n| html! { (n) })),
-        ("Nashr", t.year.map(|y| html! { (y) })),
         (
-            "Muallif",
-            (!authors.is_empty()).then(|| html! { @for (i, s) in authors.iter().take(2).enumerate() { @if i > 0 { ", " } (s.name) } }),
+            "Fasl",
+            match (&t.season, t.year) {
+                (Some(s), Some(y)) => Some(html! { (label("season", s)) " " (y) }),
+                (None, Some(y)) => Some(html! { (y) }),
+                _ => None,
+            },
         ),
-        ("Asl manba", t.source_material.as_deref().filter(|s| *s != "ORIGINAL").map(|s| html! { (label("source", s)) })),
+        ("Chiqqan", t.dates.start.as_deref().map(|a| html! { (date(a)) })),
+        (
+            "Studiya",
+            (!studios.is_empty()).then(|| html! { @for (i, s) in studios.iter().enumerate() { @if i > 0 { ", " } a href={ "/studio/" (s.id) } { (s.name) } } }),
+        ),
+        ("Asl manba", t.source_material.as_deref().map(|s| html! { (label("source", s)) })),
+        ("Mamlakat", t.country.as_deref().map(|c| html! { (label("country", c)) })),
     ]
     .into_iter()
     .filter_map(|(k, v)| v.map(|v| (k, v)))
@@ -389,47 +444,37 @@ fn uz_description(t: &Title) -> Option<&str> {
     t.descriptions.get("uz").map(|d| d.as_str()).filter(|d| !d.trim().is_empty())
 }
 
-/// Asar mualliflari: hikoya va rasm (tarjimon, muharrir va h.k. — "Mualliflar" tabida).
-fn authors(b: &Bundle) -> Vec<&Staff> {
-    b.staff
-        .data
-        .iter()
-        .filter(|s| s.roles.iter().any(|r| r.starts_with("Story") || r.starts_with("Art") || r.starts_with("Original")))
-        .collect()
-}
-
-/// Bog'liq asarlardan anime moslashuvlari (anime.kawaii.uz'da) va qolgan manga/ranobe.
-fn split_relations(b: &Bundle) -> (Vec<&api::Relation>, Vec<&api::Relation>) {
-    b.relations.data.iter().partition(|r| r.title.kind == "anime")
-}
-
 /// Qaysi bo'limlarda ma'lumot bor (bo'sh bo'lim ko'rsatilmaydi, tablarda ham yo'q).
 struct Has {
+    trailer: bool,
+    episodes: bool,
     characters: bool,
     staff: bool,
+    themes: bool,
     relations: bool,
-    anime: bool,
 }
 
 impl Has {
     fn of(b: &Bundle) -> Self {
-        let (anime, rest) = split_relations(b);
         Self {
+            trailer: b.title.trailer_youtube.is_some()
+                || !b.trailers.data.is_empty()
+                || !b.promos.data.is_empty(),
+            episodes: !b.episodes.data.is_empty(),
             characters: !b.characters.data.is_empty(),
             staff: !b.staff.data.is_empty(),
-            relations: !rest.is_empty(),
-            anime: !anime.is_empty(),
+            themes: !b.themes.data.is_empty(),
+            relations: !b.relations.data.is_empty(),
         }
     }
 }
 
 // ── Bosh qism ───────────────────────────────────────────────────────────────
 
-/// Banner butun eni bo'ylab, ustida poster, nom, qisqa meta qatori (holat, tur, yil, yosh), tugmalar; ikkita baho
-/// (Kawaii va MyAnimeList) — kompyuterda o'ng tomonda.
+/// Banner butun eni bo'ylab, ustida poster, nom, qisqa meta qatori (holat, format, fasl, yosh), tugmalar; ikkita
+/// baho (Kawaii va MyAnimeList) — kompyuterda o'ng tomonda.
 fn hero(b: &Bundle, cm: &Community) -> Markup {
     let t = &b.title;
-    let kind = Kind::of(t);
     let banner = t
         .images
         .banner
@@ -437,7 +482,7 @@ fn hero(b: &Bundle, cm: &Community) -> Markup {
         .or(t.images.backdrop.as_ref())
         .and_then(|i| i.max());
     let poster = t.images.poster.as_ref();
-    let originals: Vec<&String> = ["ja-Latn", "en", "ja", "ko", "zh"]
+    let originals: Vec<&String> = ["ja-Latn", "en", "ja"]
         .iter()
         .filter_map(|l| t.titles.get(*l))
         .filter(|v| v.as_str() != t.title)
@@ -448,18 +493,20 @@ fn hero(b: &Bundle, cm: &Community) -> Markup {
             acc
         });
     let mal = &t.scores.mal;
-    // Birinchi anime moslashuvi (TV bo'lsa — u) — "Animesi" tugmasi anime.kawaii.uz'ga
-    let (anime, _) = split_relations(b);
-    let first_anime = anime
-        .iter()
-        .min_by_key(|r| (r.title.format.as_deref() != Some("TV"), r.title.year.unwrap_or(9999)))
-        .map(|r| &r.title);
+    // Anime logotipi (API'da bo'lsa) — nom ustida; balandligi posterdan oshmaydi (CSS: kompyuterda 120px, telefonda 60px).
+    // Faqat keng (yozuvli) logotiplar: kvadratroq emblemalar (Demon Slayer kabi) kichik va g'alati chiqadi, posterda ham bor
+    let logo = t.images.logo.as_ref().and_then(|l| l.max()).filter(|v| v.height > 0 && v.width as f64 / v.height as f64 >= 2.0);
     html! {
+        // Banner nisbati (telefonda banner ekran eni bo'ylab, kesilmasdan)
         section.an-hero style=[banner.map(|v| format!("--bw:{};--bh:{}", v.width.max(1), v.height.max(1)))] {
             div.an-mtop {
                 a.an-mbtn href="/" data-back aria-label="Ortga" { (icon("chevron-left", "i-5")) }
+                // Ro'yxat (holatlar — pastdan chiqadigan oyna)
+                div.an-mlists data-ep-acts=(t.id) { (super::episode::lists(t)) }
+                button.an-mbtn.an-mntf type="button" data-ntf-open aria-label="Bildirishnomalar" title="Bildirishnomalar" { (icon("bell", "i-4_5")) }
                 button.an-mbtn type="button" data-share aria-label="Ulashish" title="Ulashish" { (icon("share", "i-4_5")) }
             }
+            // Telefon: bosh qism ortidagi yumshoq rangli nur (bannerning xira nusxasi) — poster va nom shu fonda turadi
             @if let Some(v) = banner.or_else(|| poster.and_then(|p| p.small())) {
                 div.an-glow aria-hidden="true" { img src=(v.url) alt="" decoding="async" loading="lazy"; }
             }
@@ -476,18 +523,23 @@ fn hero(b: &Bundle, cm: &Community) -> Markup {
                         span.an-pscore { (icon("star", "i-3_5")) b { (score_fmt(s)) } @if let Some(n) = mal.scored_by { small { (compact(n)) } } }
                     }
                 }
-                div.an-intro {
+                div.an-intro.has-logo[logo.is_some()] {
                     div.an-id {
+                        @if let Some(v) = logo {
+                            div.an-logo {
+                                img src=(v.url) alt={ (t.title) " logotipi" } width=(v.width) height=(v.height) style=(logo_style(v.width, v.height)) decoding="async" fetchpriority="high";
+                            }
+                        }
                         h1.an-title { (t.title) }
                         @if !originals.is_empty() {
                             p.an-orig { @for (i, o) in originals.iter().take(2).enumerate() { @if i > 0 { span.sep { " / " } } span lang=(orig_lang(t, o)) { (o) } } }
                         }
                     }
-                    // Bitta qator: holat, tur, yil, hajm, yosh
+                    // Bitta qator: holat, format, mavsum, yosh
                     div.an-meta {
                         @if let Some(s) = &t.status { span.tag-st.(if s == "RELEASING" { "st-live" } else { "st" }) { (label("status", s)) } }
                         span.an-facts {
-                            span { a href={ "/catalog?type=" (kind.key()) } { (kind.name()) } }
+                            span { a href={ "/catalog?type=" (Kind::of(t).key()) } { (Kind::of(t).name()) } }
                             @if let Some(y) = t.year { span { (y) } }
                             @if let Some(n) = t.chapters { span { (n) " bob" } }
                             @if let Some(n) = t.volumes { span { (n) " tom" } }
@@ -508,14 +560,18 @@ fn hero(b: &Bundle, cm: &Community) -> Markup {
                         }
                     }
                     div.an-actions {
-                        // O'quvchi hali yo'q: boblar bo'limi qachon nima bo'lishini aytadi
+                        // O'quvchi hali yo'q: "Boblar" tabi nima bo'lishini aytadi
                         a.btn-watch href="#chapters" data-view-go="chapters" { (icon("book", "i-5")) span { "Oʻqishni boshlash" } }
-                        @if let Some(a) = first_anime {
-                            a.btn-ghost href=(layout::anime_href(a.id)) title={ "Anime: " (a.title) } { (icon("play-outline", "i-5")) span { "Animesi" } }
+                        @if let Some(an) = b.relations.data.iter().filter(|r| r.title.kind == "anime").min_by_key(|r| (r.title.format.as_deref() != Some("TV"), r.title.year.unwrap_or(9999))) {
+                            a.btn-ghost href=(layout::anime_href(an.title.id)) data-no-spa title={ "Anime: " (an.title.title) } { (icon("play-outline", "i-5")) span { "Animesi" } }
+                        }
+                        @if t.trailer_youtube.is_some() || !b.trailers.data.is_empty() || !b.promos.data.is_empty() {
+                            a.btn-ghost href="#trailers" data-view-go="trailers" { (icon("play-outline", "i-5")) span { "Treyler" } }
                         }
                         button.btn-ghost.btn-sq type="button" data-mark={ "fav_title:" (t.id) } aria-pressed="false" aria-label="Sevimlilarga qoʻshish" title="Sevimli" { (icon("heart", "i-5")) }
-                        // Ro'yxat: o'qiyapman, rejada, o'qildi… (`app.js` `[data-list]`, profildagi ro'yxatlar)
+                        // Ro'yxat: ko'ryapman, rejada, ko'rildi… (`app.js` `[data-list]`, profildagi "Animelar")
                         div.ls-pick data-list=(t.id) {
+                            // Faqat ikonka (holat nomi — ekran o'quvchilar uchun); bosilganda — telefondagidek panel
                             button.btn-ghost.btn-sq.ls-btn.ls-ic type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Roʻyxatga qoʻshish" title="Roʻyxatga qoʻshish" {
                                 (icon("bookmark", "i-5")) span.ls-t.sr-only { "Roʻyxatga" }
                             }
@@ -530,6 +586,21 @@ fn hero(b: &Bundle, cm: &Community) -> Markup {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Boblar: o'quvchi va tarjimalar hali yo'q — hajmi va nima bo'lishi.
+fn chapters(t: &Title) -> Markup {
+    let kind = Kind::of(t);
+    html! {
+        section.sec #chapters aria-labelledby="h-chap" {
+            (head("h-chap", "Boblar", "Oʻzbekcha tarjimalar", t.chapters.map(u64::from)))
+            (super::ui::empty_state("book", "Tarjimalar tez orada", &match (t.chapters, kind.is_text()) {
+                (Some(n), true) => format!("Asl nusxada {n} bob. Ranobe matni qulay oʻquvchida — shrift, fon va qator oraligʻini oʻzingiz tanlaysiz."),
+                (Some(n), false) => format!("Asl nusxada {n} bob. Sahifalar vertikal lenta yoki varaqlab oʻqish rejimida chiqadi."),
+                (None, _) => "Boblar oʻzbek tiliga tarjima qilinib, shu yerda chiqadi.".to_string(),
+            }))
         }
     }
 }
@@ -569,16 +640,20 @@ fn orig_lang(t: &Title, v: &str) -> &'static str {
     }
 }
 
-/// Tablar (Asosiy / Boblar / Personajlar / Mualliflar / Izohlar / Sharhlar) — yopishqoq; har biri o'z ko'rinishini
-/// ochadi, kontent shu joyda almashadi. Manzil `#chapters` — havola bilan ulashsa bo'ladi.
+/// Tablar (Asosiy / Epizodlar / … / Sharhlar) — yopishqoq; har biri o'z ko'rinishini ochadi, kontent shu joyda
+/// almashadi. Manzil `#episodes` — havola bilan ulashsa bo'ladi. Ma'lumoti yo'q bo'lim tablarda ham yo'q.
 fn tabbar(h: &Has, b: &Bundle, cm: &Community) -> Markup {
-    let tabs: [(bool, &str, &str, Option<u64>); 6] = [
+    let tabs: [(bool, &str, &str, Option<u64>); 10] = [
         (true, "overview", "Asosiy", None),
         (true, "chapters", "Boblar", b.title.chapters.map(u64::from)),
+        (h.episodes, "episodes", "Epizodlar", Some(b.episodes.data.len() as u64)),
+        (h.trailer, "trailers", "Treylerlar", Some(clips(b).len() as u64)),
         (h.characters, "characters", "Personajlar", Some(b.characters.total())),
         (h.staff, "staff", "Mualliflar", Some(b.staff.total())),
+        (h.themes, "music", "Musiqa", Some(b.themes.data.len() as u64)),
         (true, "comments", "Izohlar", Some(cm.comments_total as u64)),
         (true, "reviews", "Sharhlar", Some(cm.reviews_total as u64)),
+        (crate::db::get().is_some(), "forum", "Forum", Some(cm.forum.len() as u64)),
     ];
     html! {
         div.an-bar data-tabbar {
@@ -608,14 +683,14 @@ fn about(t: &Title, uz: Option<&str>) -> Markup {
     }
 }
 
-/// Yon ustun: tepadagi qatorda yo'q ma'lumotlar — mualliflar, nashriyot, nashr sanalari, janrlar, asl manba.
+/// Yon ustun: tepadagi qatorda yo'q ma'lumotlar — epizodlar, janrlar, studiya, rejissyor, efir, asl manba, mamlakat.
 fn info(b: &Bundle) -> Markup {
     let t = &b.title;
-    let publishers: Vec<&api::Studio> = t.studios.iter().filter(|s| s.role == "publisher").collect();
-    let authors = authors(b);
-    let published = match (&t.dates.start, &t.dates.end) {
+    let studios: Vec<&api::Studio> = t.studios.iter().filter(|s| s.role == "publisher").collect();
+    let director = b.staff.data.iter().find(|s| s.roles.iter().any(|r| r.starts_with("Story") || r.starts_with("Original")));
+    let aired = match (&t.dates.start, &t.dates.end) {
         (Some(a), Some(e)) if a != e => Some(format!("{} — {}", date(a), date(e))),
-        (Some(a), _) => Some(format!("{} dan", date(a))),
+        (Some(a), _) => Some(date(a)),
         _ => None,
     };
     let rows: Vec<(&str, Markup)> = [
@@ -628,24 +703,16 @@ fn info(b: &Bundle) -> Markup {
             }),
         ),
         (
-            "Mualliflar",
-            (!authors.is_empty()).then(|| html! {
-                @for (i, s) in authors.iter().enumerate() {
-                    @if i > 0 { br; }
-                    a href=(layout::person_href(s.id)) { (s.name) } " " span.muted { (author_role(&s.roles)) }
-                }
-            }),
-        ),
-        (
             "Janrlar",
             (!t.genres.is_empty()).then(|| html! { @for (i, g) in t.genres.iter().enumerate() { @if i > 0 { ", " } a href={ "/catalog?genre=" (g.id) } { (g.name) } } }),
         ),
         (
             "Nashriyot",
-            (!publishers.is_empty()).then(|| html! { @for (i, s) in publishers.iter().take(4).enumerate() { @if i > 0 { ", " } (s.name) } }),
+            (!studios.is_empty()).then(|| html! { @for (i, s) in studios.iter().take(4).enumerate() { @if i > 0 { ", " } a href={ "/studio/" (s.id) } { (s.name) } } }),
         ),
-        ("Nashr", published.map(|a| html! { (a) })),
-        ("Asl manba", t.source_material.as_deref().filter(|s| *s != "ORIGINAL").map(|s| html! { (label("source", s)) })),
+        ("Muallif", director.map(|d| html! { a href=(super::people::person_href(d.id)) { (d.name) } })),
+        ("Nashr", aired.map(|a| html! { (a) })),
+        ("Asl manba", t.source_material.as_deref().map(|s| html! { (label("source", s)) })),
         ("Mamlakat", t.country.as_deref().map(|c| html! { (label("country", c)) })),
     ]
     .into_iter()
@@ -656,76 +723,6 @@ fn info(b: &Bundle) -> Markup {
             div.side-card.reveal {
                 h2.side-h { "Maʼlumot" }
                 dl.facts { @for (k, v) in &rows { div { dt { (k) } dd.co-links { (v) } } } }
-            }
-        }
-    }
-}
-
-/// "Story & Art" → "hikoya va rasm"; "Art (chs 1-179)" → "rasm".
-fn author_role(roles: &[String]) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for r in roles {
-        let r = r.split(" (").next().unwrap_or(r);
-        // "Original Story" — asl asar muallifi (hikoya alohida yozilmaydi)
-        let r = r.replace("Original Story", "Original");
-        for (en, uz) in [("Original", "asl asar"), ("Story", "hikoya"), ("Art", "rasm")] {
-            if r.contains(en) && !parts.contains(&uz) {
-                parts.push(uz);
-            }
-        }
-    }
-    parts.join(", ")
-}
-
-/// Yon ustundagi o'qish holati: o'quvchi tayyor bo'lguncha — qancha bob borligi va "tez orada".
-fn reading(t: &Title) -> Markup {
-    let kind = Kind::of(t);
-    html! {
-        div.side-card.mg-read.reveal {
-            h2.side-h { "Oʻqish" }
-            p.mg-read-t {
-                (icon("book", "i-5"))
-                span { @if kind.is_text() { "Ranobe oʻquvchisi" } @else { "Oʻquvchi" } " tayyorlanmoqda" }
-            }
-            p.muted { "Boblar oʻzbek tiliga tarjima qilinib, shu yerda chiqadi. Roʻyxatga qoʻshib qoʻying — yangi bob chiqqanda xabar beramiz." }
-        }
-    }
-}
-
-/// Boblar: o'quvchi va tarjimalar hali yo'q — hajmi va nima bo'lishi.
-fn chapters(t: &Title) -> Markup {
-    let kind = Kind::of(t);
-    html! {
-        section.sec #chapters aria-labelledby="h-chap" {
-            (head("h-chap", "Boblar", "Oʻzbekcha tarjimalar", t.chapters.map(u64::from)))
-            div.mg-soon {
-                div.mg-soon-ic { (icon("book", "i-6")) }
-                div {
-                    h3 { "Tarjimalar tez orada" }
-                    p {
-                        @if let Some(n) = t.chapters { "Asl nusxada " b { (n) " bob" } @if let Some(v) = t.volumes { ", " b { (v) " tom" } } ". " }
-                        @if kind.is_text() { "Ranobe matni qulay oʻquvchida — shrift, fon va qator oraligʻini oʻzingiz tanlaysiz." }
-                        @else { "Sahifalar vertikal lenta yoki varaqlab oʻqish rejimida, telefonda ham qulay." }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Anime moslashuvlari — anime.kawaii.uz sahifalariga (o'sha yerda tomosha qilinadi).
-fn adaptations(b: &Bundle) -> Markup {
-    let (anime, _) = split_relations(b);
-    html! {
-        section.sec.reveal #anime aria-labelledby="h-anime" {
-            div.sec-head {
-                div {
-                    h2 #h-anime { "Anime " span.sec-count { (num(anime.len() as u64)) } }
-                    p { "Kawaii Anime'da tomosha qiling" }
-                }
-            }
-            div.ct-grid.rels.stagger {
-                @for (i, r) in anime.iter().enumerate() { (relation_card(&r.relation, &r.title, i)) }
             }
         }
     }
@@ -760,9 +757,257 @@ fn tags(list: &[api::Tag]) -> Markup {
     }
 }
 
+fn next_airing(n: &api::NextAiring) -> Markup {
+    html! {
+        div.airing.reveal {
+            span.airing-ic { (icon("clock", "i-5")) }
+            div {
+                b { @if let Some(e) = n.episode { (e) "-epizod" } @else { "Keyingi epizod" } }
+                @if let Some(at) = &n.at { " " time datetime=(at) data-countdown { (date(at)) } }
+            }
+        }
+    }
+}
+
+/// Treylerlar bo'limidagi bitta video: Kawaii CDN'dagi MP4 yoki (yuklanmagan bo'lsa) vaqtincha YouTube.
+enum Clip<'a> {
+    Cdn(&'a api::Trailer, Option<&'a str>),
+    YouTube {
+        id: &'a str,
+        name: String,
+        original: Option<&'a str>,
+        kind: &'a str,
+    },
+}
+
+/// Ko'rsatiladigan videolar: avval Kawaii CDN'ga yuklanganlar (admin yuklagan, asl sifat), keyin yuklanmagan promo
+/// videolar YouTube'dan. Promo ro'yxati umuman bo'lmasa — manbalardagi asosiy YouTube treyler.
+fn clips(b: &Bundle) -> Vec<Clip<'_>> {
+    let mut out: Vec<Clip> = Vec::new();
+    // `playable` — yangi API (havola faqat `/trailers/{id}/playback` da), `video` — eski API
+    for t in b.trailers.data.iter().filter(|t| t.playable || t.video.is_some()) {
+        // Brauzer AV1'ni o'ynatolmasa — shu promo'ning YouTube nusxasiga o'tiladi
+        let yt = t
+            .promo_id
+            .and_then(|p| b.promos.data.iter().find(|x| x.id == p))
+            .and_then(|x| x.youtube.as_deref());
+        out.push(Clip::Cdn(t, yt));
+    }
+    for p in b.promos.data.iter().filter(|p| p.trailer_id.is_none()) {
+        if let Some(id) = p.youtube.as_deref() {
+            out.push(Clip::YouTube {
+                id,
+                name: p.name.clone(),
+                original: p.name_original.as_deref(),
+                kind: &p.kind,
+            });
+        }
+    }
+    if out.is_empty()
+        && let Some(id) = b.title.trailer_youtube.as_deref()
+    {
+        out.push(Clip::YouTube {
+            id,
+            name: "Treyler".into(),
+            original: None,
+            kind: "trailer",
+        });
+    }
+    out
+}
+
+
+/// Video haqida: nom, asl nom, turi, posteri, davomiyligi (s), sifati (qisqa tomoni, px).
+struct ClipInfo<'a> {
+    name: String,
+    original: Option<&'a str>,
+    kind: &'a str,
+    poster: Option<String>,
+    duration: Option<u32>,
+    height: Option<u32>,
+}
+
+fn clip_info<'a>(c: &Clip<'a>) -> ClipInfo<'a> {
+    match c {
+        Clip::Cdn(t, yt) => ClipInfo {
+            name: t.name.clone().unwrap_or_else(|| label("trailer", &t.kind)),
+            original: t.name_original.as_deref().filter(|o| Some(*o) != t.name.as_deref()),
+            kind: t.kind.as_str(),
+            poster: t.poster.clone().or_else(|| yt.map(player::yt_thumb)),
+            duration: t.duration,
+            height: t.width.zip(t.height).map(|(w, h)| w.min(h)),
+        },
+        Clip::YouTube { id, name, original, kind } => ClipInfo {
+            name: name.clone(),
+            original: original.filter(|o| *o != name),
+            kind,
+            poster: Some(player::yt_thumb(id)),
+            duration: None,
+            height: None,
+        },
+    }
+}
+
+/// Pleyer ro'yxatidagi element (havola yo'q — bosilganda kawaii-api'dan Kawaii ID bilan olinadi).
+fn clip_item<'a>(c: &Clip<'a>) -> player::Item<'a> {
+    let i = clip_info(c);
+    player::Item {
+        source: match c {
+            Clip::Cdn(t, yt) => player::Source::Trailer(t.id, *yt),
+            Clip::YouTube { id, .. } => player::Source::YouTube(id),
+        },
+        // Turi, asl nomi (bo'lsa), manbasi
+        sub: Some(
+            [Some(label("trailer", i.kind)), i.original.map(str::to_string), matches!(c, Clip::YouTube { .. }).then(|| "YouTube".to_string())]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · "),
+        ),
+        title: i.name,
+        poster: i.poster,
+        duration: i.duration,
+        href: None,
+        qualities: i.height.map(|h| vec![format!("{h}p")]).unwrap_or_default(),
+    }
+}
+
+/// Galereya kartasi: bosilganda yuqoridagi pleyerda ochiladi (`data-kp-goto`). `hidden` — yashirin bo'lsa, ochilish
+/// animatsiyasidagi tartib raqami (`--k`).
+fn clip_card(c: &Clip, index: usize, hidden: Option<usize>) -> Markup {
+    let i = clip_info(c);
+    html! {
+        button.clip.clip-card.x[hidden.is_some()] type="button" data-kp-goto=(index)
+            style=[hidden.map(|k| format!("--k:{}", k.min(24)))] aria-label={ (i.name) " — pleyerda ochish" }
+        {
+            span.clip-th {
+                @if let Some(p) = &i.poster { img src=(p) alt="" loading="lazy" decoding="async"; }
+                span.clip-play { (icon("play", "i-5")) }
+                @if let Some(d) = i.duration { em.clip-dur { (player::clock(d)) } }
+            }
+            span.clip-cap {
+                span.clip-name { (i.name) }
+                span.clip-meta {
+                    span.clip-kind { (label("trailer", i.kind)) }
+                    @match c {
+                        Clip::Cdn(..) => {
+                            @if let Some(h) = i.height { span.clip-src { @if h >= 1080 { b.q-gold { (h) "p" } } @else { (h) "p" } } }
+                        }
+                        Clip::YouTube { .. } => { span.clip-src { "YouTube" } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Treylerlar: bitta umumiy pleyer va yonida hamma videolar ro'yxati — bosilgani pleyerda ochiladi.
+/// Video faqat Kawaii ID bilan (havola sahifada yo'q).
+fn trailers(b: &Bundle) -> Markup {
+    let list = clips(b);
+    html! {
+        section.sec #trailers aria-label="Treyler va promo videolar" {
+            @if !list.is_empty() {
+                // Kompyuterda: chapda o'rtacha pleyer, o'ngda hamma videolar ro'yxati (bosilgani pleyerda ochiladi)
+                div.tr-wrap.solo[list.len() == 1] {
+                    (player::render(&player::Player {
+                        items: list.iter().map(clip_item).collect(),
+                        current: 0,
+                        list_title: "Treyler va promo",
+                        cover: None,
+                        frames: vec![],
+                        anime: None,
+                    }))
+                    @if list.len() > 1 {
+                        div.tr-list role="list" aria-label="Videolar" {
+                            @for (i, c) in list.iter().enumerate() { (clip_card(c, i, None)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Epizodlar ixcham kataklar to'rida: dastlab `FIRST_EPS` tasi, keyingilari `EPS_PAGE` tadan "Yana yuklash" bilan
+/// (uzun seriallar — Van Pis 1100+ epizod — sahifani megabaytlarga og'irlashtirmasin). Katak epizod sahifasiga olib
+/// boradi (tavsif, video, ovozlar — o'sha yerda).
+const FIRST_EPS: usize = 48;
+const EPS_PAGE: usize = 100;
+
+fn episodes(b: &Bundle) -> Markup {
+    let list = &b.episodes.data;
+    html! {
+        section.sec #episodes aria-labelledby="h-eps" {
+            (head("h-eps", "Epizodlar", &episodes_desc(b), Some(list.len() as u64)))
+            ol.ept-grid data-more-list {
+                @for (i, e) in list.iter().take(FIRST_EPS).enumerate() { (episode(b.title.id, e, i)) }
+            }
+            @if list.len() > FIRST_EPS {
+                div.list-actions {
+                    button.more type="button" data-more={ (href(b.title.id)) "/episodes?page=1" } { "Yana yuklash" (icon("chevron-down", "i-4")) }
+                }
+            }
+        }
+    }
+}
+
+/// `GET /anime/{id}/episodes?page=N` — keyingi epizodlar (keshdagi maʼlumotdan, HTML boʻlak).
+pub async fn episodes_more(Path(key): Path<String>, Query(q): Query<PageQuery>) -> Response {
+    let Some(id) = parse_id(&key) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(b) = api::get().bundle(id).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let page = q.page.unwrap_or(1).max(1) as usize;
+    let start = FIRST_EPS + (page - 1) * EPS_PAGE;
+    let end = (start + EPS_PAGE).min(b.episodes.data.len());
+    let next = (end < b.episodes.data.len()).then_some(page as u32 + 1);
+    fragment(
+        html! { @for (i, e) in b.episodes.data.iter().enumerate().skip(start).take(end.saturating_sub(start)) { (episode(id, e, i)) } },
+        next,
+    )
+}
+
+fn episodes_desc(b: &Bundle) -> String {
+    let with_video = b.episodes.data.iter().filter(|e| e.video.is_some()).count();
+    match with_video {
+        0 if b.title.external_ids.contains_key("kawaii_bot") => {
+            "Saytda video hali yoʻq — botda tomosha qiling".into()
+        }
+        0 => "Saytda video hali yoʻq".into(),
+        n if n == b.episodes.data.len() => "Hammasini saytda tomosha qilish mumkin".into(),
+        n => format!("{n} tasini saytda tomosha qilish mumkin"),
+    }
+}
+
+fn episode(title_id: i64, e: &Episode, i: usize) -> Markup {
+    let n = episode_label(e.number);
+    let title = e.title.clone().unwrap_or_else(|| format!("{n}-epizod"));
+    html! {
+        li style={ "--n:" (i.min(11)) } {
+            a.ept.is-v[e.video.is_some()] href={ (href(title_id)) "/episode/" (n) } title=[e.synopsis.as_deref().map(|s| s.chars().take(300).collect::<String>())] {
+                span.ept-n.mono { (n) }
+                span.ept-b {
+                    span.ept-t { (title) }
+                    span.ept-m {
+                        @if let Some(a) = &e.aired { span { (date(a)) } }
+                        @if let Some(d) = e.duration { span { (d) " daq" } }
+                        @if e.filler { span.ept-tag { "Filler" } }
+                        @if e.recap { span.ept-tag { "Takror" } }
+                    }
+                }
+                @if e.video.is_some() { span.ept-play { (icon("play", "i-4")) } }
+            }
+        }
+    }
+}
+
 /// Dastlab nechtasi ko'rinadi: (kompyuter, telefon). Qolgani "Barchasini ko'rsatish" bilan.
 const LIM_RELATIONS: (usize, usize) = (10, 6);
 const LIM_TAGS: (usize, usize) = (14, 8);
+const LIM_THEMES: (usize, usize) = (3, 2);
 
 /// `i`-element: kompyuter limitidan keyin — `x` (yashirin), faqat telefon limitidan keyin — `xm` (telefonda yashirin).
 /// `--k` — ochilganda paydo bo'lish navbati.
@@ -780,12 +1025,12 @@ fn lim(i: usize, (desk, mob): (usize, usize)) -> (&'static str, Option<String>) 
     )
 }
 
-/// Personajlar: API'ning birinchi sahifasi, to'liq ro'yxat — alohida sahifada (`/manga/{id}/characters`).
+/// Personajlar: API'ning birinchi sahifasi, to'liq ro'yxat — alohida sahifada (`/anime/{id}/characters`).
 fn characters(b: &Bundle) -> Markup {
     let total = b.characters.total();
     html! {
         section.sec.reveal #characters aria-labelledby="h-ch" {
-            (head_link("h-ch", "Personajlar", "Asar qahramonlari", total, (total as usize > b.characters.data.len()).then(|| format!("{}/characters", href(b.title.id)))))
+            (head_link("h-ch", "Personajlar", "Qahramonlar va ularga ovoz berganlar", total, (total as usize > b.characters.data.len()).then(|| format!("{}/characters", href(b.title.id)))))
             div.chars.stagger {
                 @for (i, c) in b.characters.data.iter().enumerate() { div.st style={ "--n:" (i.min(11)) } { (character(c)) } }
             }
@@ -793,31 +1038,46 @@ fn characters(b: &Bundle) -> Markup {
     }
 }
 
-/// Personaj kartasi: portret, ismi va roli (bosh qahramon — binafsha). Personaj sahifasi — anime.kawaii.uz'da.
+/// Personaj kartasi: tepada ikki portret yonma-yon — personaj va unga yaponcha ovoz bergan aktyor (seyyu), ostida
+/// ikki ustun: chapda personaj ismi va roli (bosh qahramon — binafsha), o'ngda aktyor ismi.
 fn character(c: &Character) -> Markup {
+    let ja = c
+        .voice_actors
+        .iter()
+        .find(|v| v.language.as_deref() == Some("Japanese"));
     let main = c.role.as_deref() == Some("MAIN");
-    let link = layout::character_href(c.id);
     html! {
         article.ch {
-            div.ch-media.solo {
-                a.ch-pic href=(link) aria-label=(c.name) tabindex="-1" { (avatar(c.image.as_ref(), &c.name, "av-ch")) }
+            div.ch-media.solo[ja.is_none()] {
+                a.ch-pic href=(super::people::character_href(c.id)) aria-label=(c.name) tabindex="-1" {
+                    (avatar(c.image.as_ref(), &c.name, "av-ch"))
+                }
+                @if let Some(v) = ja {
+                    a.ch-pic href=(super::people::person_href(v.id)) aria-label=(v.name) tabindex="-1" { (avatar(v.image.as_ref(), &v.name, "av-va")) }
+                }
             }
             div.ch-info {
                 div.ch-l {
-                    a.ch-name href=(link) title=(c.name) { (c.name) }
+                    a.ch-name href=(super::people::character_href(c.id)) title=(c.name) { (c.name) }
                     @if let Some(r) = &c.role { span.ch-sub.is-main[main] { (label("role", r)) } }
+                }
+                @if let Some(v) = ja {
+                    a.ch-r href=(super::people::person_href(v.id)) title=(v.name) {
+                        span.ch-va-name { (v.name) }
+                        span.ch-sub { "Seyyu" }
+                    }
                 }
             }
         }
     }
 }
 
-/// Mualliflar: API'ning birinchi sahifasi, to'liq ro'yxat — `/manga/{id}/staff`.
+/// Jamoa: API'ning birinchi sahifasi, to'liq ro'yxat — `/anime/{id}/staff`.
 fn staff_section(b: &Bundle) -> Markup {
     let total = b.staff.total();
     html! {
         section.sec.reveal #staff aria-labelledby="h-st" {
-            (head_link("h-st", "Mualliflar", "Hikoya, rasm, tarjima va nashr", total, (total as usize > b.staff.data.len()).then(|| format!("{}/staff", href(b.title.id)))))
+            (head_link("h-st", "Mualliflar", "Asar ustida ishlaganlar", total, (total as usize > b.staff.data.len()).then(|| format!("{}/staff", href(b.title.id)))))
             div.staff.stagger {
                 @for (i, s) in b.staff.data.iter().enumerate() { div.st style={ "--n:" (i.min(11)) } { (staff(s)) } }
             }
@@ -827,7 +1087,7 @@ fn staff_section(b: &Bundle) -> Markup {
 
 fn staff(s: &Staff) -> Markup {
     html! {
-        a.sf href=(layout::person_href(s.id)) {
+        a.sf href=(super::people::person_href(s.id)) {
             (avatar(s.image.as_ref(), &s.name, "av-sf"))
             div.sf-body {
                 span.sf-name { (s.name) @if let Some(n) = s.name_native.as_ref().filter(|n| **n != s.name) { " " span.sf-native lang="ja" { (n) } } }
@@ -837,20 +1097,56 @@ fn staff(s: &Staff) -> Markup {
     }
 }
 
-/// Bog'liq manga va ranobe (anime moslashuvlari — alohida bo'limda): dastlab 6–10 ta, qolgani tugma bilan.
+/// Har ustunda (Opening / Ending) dastlab 3 tadan.
+fn themes(b: &Bundle) -> Markup {
+    let (op, ed): (Vec<_>, Vec<_>) = b.themes.data.iter().partition(|t| t.kind == "OP");
+    let hidden = op.len().saturating_sub(LIM_THEMES.1) + ed.len().saturating_sub(LIM_THEMES.1);
+    html! {
+        section.sec.reveal #music aria-labelledby="h-mu" data-clp {
+            (head("h-mu", "Musiqa", "Opening va ending qoʻshiqlari", Some(b.themes.data.len() as u64)))
+            div.themes data-clp-body {
+                @for (name, list) in [("Opening", &op), ("Ending", &ed)] {
+                    @if !list.is_empty() {
+                        div.theme-col {
+                            h3.trend-head { i {} (name) }
+                            @for (i, t) in list.iter().enumerate() {
+                                @let (cls, k) = lim(i, LIM_THEMES);
+                                div.theme.x[cls == "x"].xm[cls == "xm"] style=[k] {
+                                    span.theme-n.mono { (if t.kind == "OP" { "OP" } else { "ED" }) (t.sequence.unwrap_or(1)) }
+                                    span.theme-body {
+                                        span.theme-song { (icon("music", "i-4 t-p")) (t.song.as_deref().unwrap_or("Nomaʼlum")) }
+                                        span.theme-meta {
+                                            @if let Some(a) = &t.artist { (a) }
+                                            @if let Some(e) = &t.episodes { span.muted { " · " (e) "-epizodlar" } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            @if hidden > 0 { div.list-actions { (toggle_m(op.len() <= LIM_THEMES.0 && ed.len() <= LIM_THEMES.0, "open", "Barchasini koʻrsatish", "Yopish")) } }
+        }
+    }
+}
+
+/// Dastlab 8 ta, qolgani "Barchasini ko'rsatish" bilan.
 fn relations(b: &Bundle) -> Markup {
-    let (_, list) = split_relations(b);
-    let n = list.len();
+    let n = b.relations.data.len();
     html! {
         section.sec.reveal #related aria-labelledby="h-rel" data-clp {
             div.sec-head {
                 div {
                     h2 #h-rel { "Bogʻliq " span.sec-count { (num(n as u64)) } }
-                    p { "Davomi, oldingi qismlar, asl manba" }
+                    p { "Oldingi va keyingi qismlar, asl manba" }
                 }
+                // Butun franshiza — barcha fasllar ko'rish tartibida
+                a.sec-all href=(super::franchise::href(b.title.id)) { (icon("nodes", "i-4_5")) "Franshiza" (icon("chevron-right", "i-5")) }
             }
+            // Umumiy anime kartasi (telefonda 3 ustun), bog'liqlik turi poster tepasida
             div.ct-grid.rels.stagger data-clp-body {
-                @for (i, r) in list.iter().enumerate() { (relation_card(&r.relation, &r.title, i)) }
+                @for (i, r) in b.relations.data.iter().enumerate() { (relation_card(&r.relation, &r.title, i)) }
             }
             @if n > LIM_RELATIONS.1 { div.list-actions { (toggle_m(n <= LIM_RELATIONS.0, "open", &format!("Barchasini koʻrsatish ({n})"), "Yopish")) } }
         }
@@ -867,64 +1163,174 @@ fn relation_card(rel: &str, c: &Card, i: usize) -> Markup {
 mod tests {
     use super::*;
 
+    #[test]
+    fn logo_only_when_api_has_one() {
+        let mut b = fixture();
+        assert!(!render(&b, &Community::default()).contains("an-logo"));
+        b.title.images.logo = serde_json::from_str(
+            r#"{"small":null,"max":{"url":"https://cdn.kawaii.uz/api/title/4895/logo/x_s_max.avif","width":800,"height":177}}"#,
+        )
+        .unwrap();
+        let html = render(&b, &Community::default());
+        assert!(html.contains("an-logo"));
+        assert!(html.contains("logo/x_s_max.avif"));
+        assert!(html.contains("--lw:2.126"));
+        assert_eq!(html.matches("<h1").count(), 1);
+    }
+
+    #[test]
+    fn square_emblem_logos_are_not_shown() {
+        let mut b = fixture();
+        b.title.images.logo = serde_json::from_str(
+            r#"{"small":null,"max":{"url":"https://cdn.kawaii.uz/api/title/1/logo/emblem_max.avif","width":600,"height":460}}"#,
+        )
+        .unwrap();
+        assert!(!render(&b, &Community::default()).contains("emblem_max.avif"));
+    }
+
     fn fixture() -> Bundle {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/manga-2647");
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/anime-4895");
         let read = |f: &str| std::fs::read_to_string(format!("{dir}/{f}.json")).unwrap();
         Bundle {
             title: serde_json::from_str(&read("title")).unwrap(),
+            episodes: serde_json::from_str(&read("episodes")).unwrap(),
             characters: serde_json::from_str(&read("characters")).unwrap(),
             staff: serde_json::from_str(&read("staff")).unwrap(),
             relations: serde_json::from_str(&read("relations")).unwrap(),
+            images: serde_json::from_str(&read("images")).unwrap(),
+            streaming: serde_json::from_str(&read("streaming")).unwrap(),
+            themes: serde_json::from_str(&read("themes")).unwrap(),
+            trailers: serde_json::from_str(&read("trailers")).unwrap(),
+            promos: Default::default(),
+            fandubs: serde_json::from_str(&read("fandubs")).unwrap(),
         }
     }
 
     #[test]
     fn ids() {
-        assert_eq!(parse_id("2647"), Some(2647));
-        assert_eq!(parse_id("2647-solo-leveling"), Some(2647));
-        assert_eq!(parse_id("solo"), None);
+        assert_eq!(parse_id("4895"), Some(4895));
+        assert_eq!(parse_id("4895-jodugarlar-jangi"), Some(4895));
+        assert_eq!(parse_id("jodugarlar"), None);
+        assert_eq!(parse_id("0"), None);
+        assert_eq!(age_short("R (17+ (violence & profanity))"), "17+");
         assert_eq!(age_short("PG-13 - Teens 13 or older"), "13+");
+        assert_eq!(compact(3_133_942), "3.1M");
         assert_eq!(compact(64_680), "64.7K");
     }
 
     #[test]
-    fn renders_manga_page_from_real_api_data() {
+    fn renders_every_section_from_real_api_data() {
         let b = fixture();
         let html = render(&b, &Community::default());
         for s in [
-            "Solo Leveling",
-            "Manhwa",
-            "201 bob",
-            "15 tom",
-            "Boblar",
-            "Personajlar",
-            "Jin-U Seong",
-            "Mualliflar",
-            "Chu-Gong",
-            "asl asar",
-            "Nashriyot",
-            "Kakao",
-            "Anime",
-            "Animesi",
-            "anime.kawaii.uz/anime/",
+            "Jodugarlar jangi",
+            "Tavsif",
             "MyAnimeList",
-            "Tarjimalar tez orada",
+            "Epizodlar",
+            "Ryomen Sukuna",
+            "Personajlar",
+            "Satoru Gojou",
+            "Yuuichi Nakamura",
+            "Jamoa",
+            "Gege Akutami",
+            "Musiqa",
+            "Kaikai Kitan",
+            "Bogʻliq",
+            "Davomi",
+            "MAPPA",
+            "Kuz 2020",
+            "3-oktyabr, 2020",
+            "MyAnimeList",
+            "RIyb52EMx8c",
+            "Shounen",
         ] {
             assert!(html.contains(s), "sahifada yo'q: {s}");
         }
-        // Anime sahifasidan qolgan narsalar yo'q
-        for s in ["Epizodlar", "Treyler", "Musiqa", "Seyyu", "Tomosha qilish"] {
+        // Keraksiz bo'limlar olib tashlangan: fandublar (pleyer sahifasida bo'ladi), qayerda ko'rish, tashqi havolalar
+        // (fandub nomlari faqat "Bildirishnomalar" oynasida — ovoz tanlovi)
+        assert!(!html.contains("id=\"fandubs\""));
+        for s in ["Amazon Prime Video", "myanimelist.net/anime/40748", "Qayerda koʻrish"] {
             assert!(!html.contains(s), "sahifada bo'lmasligi kerak: {s}");
         }
+        assert!(!html.contains("id=\"gallery\""), "rasmlar bo'limi ko'rsatilmaydi");
         assert_eq!(html.matches("<h1").count(), 1);
         assert!(!html.contains("\" class=\""));
+        // Tavsif faqat o'zbekcha — til tugmalari yo'q
+        assert!(!html.contains("data-desc="));
+        // "Ortga" va yo'l qatori yo'q
+        assert!(!html.contains("class=\"navrow\""));
     }
 
     #[test]
-    fn author_roles_in_uzbek() {
-        assert_eq!(author_role(&["Story & Art".into()]), "hikoya, rasm");
-        assert_eq!(author_role(&["Art (chs 1-179)".into()]), "rasm");
-        assert_eq!(author_role(&["Original Story".into()]), "asl asar");
+    fn trailers_prefer_kawaii_cdn_then_youtube() {
+        let mut b = fixture();
+        b.title.trailer_youtube = Some("FALLBACK".into());
+        // Promo yo'q, CDN yo'q — asosiy YouTube treyler
+        assert!(matches!(
+            clips(&b).as_slice(),
+            [Clip::YouTube { id: "FALLBACK", .. }]
+        ));
+        b.promos.data = vec![
+            api::Promo {
+                id: 1,
+                kind: "pv".into(),
+                name: "1-PV".into(),
+                name_original: Some("PV 1".into()),
+                youtube: Some("AAA".into()),
+                trailer_id: Some(10),
+            },
+            api::Promo {
+                id: 2,
+                kind: "teaser".into(),
+                name: "Tizer".into(),
+                name_original: None,
+                youtube: Some("BBB".into()),
+                trailer_id: None,
+            },
+        ];
+        b.trailers.data = vec![api::Trailer {
+            id: 10,
+            kind: "pv".into(),
+            name: Some("1-PV".into()),
+            name_original: Some("PV 1".into()),
+            video: Some("https://cdn.kawaii.uz/trailers/4895/p1-1/video.mp4".into()),
+            width: Some(1920),
+            height: Some(1080),
+            promo_id: Some(1),
+            ..Default::default()
+        }];
+        let c = clips(&b);
+        assert_eq!(
+            c.len(),
+            2,
+            "yuklangan promo YouTube'dan takrorlanmaydi, asosiy treyler kerak emas"
+        );
+        assert!(matches!(c[0], Clip::Cdn(_, Some("AAA"))));
+        assert!(matches!(c[1], Clip::YouTube { id: "BBB", .. }));
+        let html = render(&b, &Community::default());
+        // Havola sahifada yo'q — pleyer uni Kawaii ID bilan oladi
+        assert!(!html.contains("video.mp4"));
+        assert!(html.contains("data-kind=\"trailer\" data-id=\"10\" data-yt=\"AAA\""));
+        assert!(html.contains("data-kind=\"youtube\" data-id=\"\" data-yt=\"BBB\""));
+        assert!(html.contains("data-kp-goto=\"1\""));
+        for s in [
+            "1-PV",
+            "PV 1",
+            "<span class=\"kp-hd\">1080p</span>",
+            "Tizer",
+            "i.ytimg.com/vi/BBB",
+        ] {
+            assert!(html.contains(s), "yo'q: {s}");
+        }
+        assert!(!html.contains("vi/FALLBACK"));
+    }
+
+    #[test]
+    fn read_button_and_chapters_tab() {
+        let html = render(&fixture(), &Community::default());
+        assert!(html.contains("Oʻqishni boshlash"));
+        assert!(html.contains("data-view=\"chapters\""));
+        assert!(!html.contains("Hozircha mavjud emas"));
     }
 }
 
@@ -943,7 +1349,24 @@ fn community_views(id: i64, cm: &Community) -> Markup {
             (head("h-rv", "Sharhlar", "Baho va nega aynan shu ball", Some(cm.reviews_total as u64)))
             (reviews_panel(id, cm))
         }
+        div.an-view.cm-view data-view="articles" role="tabpanel" aria-label="Taqrizlar" hidden {
+            (head("h-ar", "Taqrizlar", "Batafsil maqolalar", None))
+            (soon("Taqrizlar tez orada", "Asar haqida batafsil maqola yozish imkoniyati ustida ishlayapmiz."))
+        }
+        div.an-view.cm-view data-view="forum" role="tabpanel" aria-label="Forum" hidden {
+            (head("h-fr", "Forum", "Shu asar boʻyicha muhokamalar", None))
+            @if cm.forum.is_empty() {
+                (super::ui::empty_state("forum", "Hali mavzu yoʻq", "Shu asar haqida birinchi boʻlib mavzu oching"))
+            } @else {
+                div.fm-list { @for t in &cm.forum { (super::forum::row(t, false)) } }
+            }
+            a.btn-ghost.an-fr-new href={ "/forum/new?anime=" (id) } { (icon("plus", "i-4_5")) "Mavzu ochish" }
+        }
     }
+}
+
+fn soon(title: &str, text: &str) -> Markup {
+    super::ui::empty_state("clock", title, text)
 }
 
 /// Yozish formasi. Kirmagan bo'lsa yozish maydonida "Yozish uchun Kawaii ID bilan kiring" va "Kirish" (`app.js`).
@@ -970,6 +1393,25 @@ pub(crate) fn composer(post: &str, placeholder: &str, score: Option<(i16, i16)>,
     }
 }
 
+/// Muhokama bo'limi (yangilik, studiya): sarlavha (soni, "Yangi / Mashhur"), yozish oynasi, ro'yxat — bo'limga
+/// yaqinlashganda yoki tab ochilganda yuklanadi (`app.js` `.cm-disc`). `base` — `…/comments`.
+pub(crate) fn discussion(base: &str, total: i64, placeholder: &str) -> Markup {
+    html! {
+        section.ep-cm.cm-disc #comments data-more-scope aria-labelledby="h-disc" {
+            div.cm-disc-head {
+                h2 #h-disc { "Izohlar" @if total > 0 { " " span.sec-count { (total) } } }
+                div.cm-sort role="group" aria-label="Tartib" {
+                    button type="button" data-cm-sort="new" aria-pressed="true" { "Yangi" }
+                    button type="button" data-cm-sort="top" aria-pressed="false" { "Mashhur" }
+                }
+            }
+            (composer(base, placeholder, None, None))
+            div.cm-list data-more-list data-lazy={ (base) "?page=1" } data-lazy-empty="Hali izoh yoʻq — birinchi boʻlib yozing." data-lazy-error="Izohlarni yuklab boʻlmadi — sahifani yangilab koʻring." {}
+            @if total > social::PAGE { (more_buttons(&format!("{base}?page=2"), "Koʻproq izohlar")) }
+        }
+    }
+}
+
 /// Izoh/sharh ko'rinishi (umumiy, `ui::cm_*` bilan bir xil): chapda avatar, o'ngda ism, daraja, vaqt, matn, amallar.
 fn author_avatar(a: &social::Author) -> Markup {
     html! {
@@ -988,11 +1430,11 @@ fn author_line(a: &social::Author, at: chrono::DateTime<chrono::Utc>) -> Markup 
 }
 
 /// Izoh (yoki javob). `data-owner` — muallif: o'zinikida "O'chirish" ko'rinadi (`app.js`).
-pub(crate) fn comment(title: i64, c: &social::Comment, reply: bool) -> Markup {
-    comment_at(&href(title), c, reply)
+pub(crate) fn comment(anime: i64, c: &social::Comment, reply: bool) -> Markup {
+    comment_at(&href(anime), c, reply)
 }
 
-/// Izoh — `base` sahifasiga (asar): javob yozish `{base}/comments?parent=`, javoblar `{base}/replies/`
+/// Izoh — `base` sahifasiga (anime yoki yangilik): javob yozish `{base}/comments?parent=`, javoblar `{base}/replies/`
 pub(crate) fn comment_at(base: &str, c: &social::Comment, reply: bool) -> Markup {
     html! {
         article.cm.cm-reply[reply] data-cm=(c.id) data-owner=(c.author.id) {
@@ -1097,7 +1539,7 @@ pub struct ListQuery {
     episode: Option<i64>,
 }
 
-/// `GET /manga/{id}/comments?page=N[&episode=E]`
+/// `GET /anime/{id}/comments?page=N[&episode=E]`
 pub async fn comments_more(Path(key): Path<String>, Query(q): Query<ListQuery>) -> Response {
     let (Some(id), Some(db)) = (parse_id(&key), crate::db::get()) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -1109,7 +1551,7 @@ pub async fn comments_more(Path(key): Path<String>, Query(q): Query<ListQuery>) 
     if page == 1 {
         if list.is_empty() {
             let text = if q.episode.is_some() {
-                "Shu bob haqidagi fikringizni birinchi boʻlib yozing — sevimli sahna, taassurot yoki savol."
+                "Shu epizod haqidagi fikringizni birinchi boʻlib yozing — sevimli sahna, taassurot yoki savol."
             } else {
                 "Asar haqidagi fikringizni birinchi boʻlib yozing — taassurot, sevimli sahna yoki savol."
             };
@@ -1120,7 +1562,7 @@ pub async fn comments_more(Path(key): Path<String>, Query(q): Query<ListQuery>) 
     live_fragment(html! { @for (i, c) in list.iter().enumerate() { div.x style={ "--k:" (i) } { (comment(id, c, false)) } } }, next)
 }
 
-/// `GET /manga/{id}/reviews?page=N`
+/// `GET /anime/{id}/reviews?page=N`
 pub async fn reviews_more(Path(key): Path<String>, Query(q): Query<ListQuery>) -> Response {
     let (Some(id), Some(db)) = (parse_id(&key), crate::db::get()) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -1137,8 +1579,8 @@ pub async fn reviews_more(Path(key): Path<String>, Query(q): Query<ListQuery>) -
     live_fragment(html! { @for (i, r) in list.iter().enumerate() { div.x style={ "--k:" (i) } { (review(r)) } } }, next)
 }
 
-/// `GET /manga/{id}/replies/{izoh}` — izohga javoblar.
-/// `GET /manga/{id}/replies/{izoh}?page=N` — izohga javoblar, 20 tadan (`X-Next-Page` — yana bo'lsa).
+/// `GET /anime/{id}/replies/{izoh}` — izohga javoblar.
+/// `GET /anime/{id}/replies/{izoh}?page=N` — izohga javoblar, 20 tadan (`X-Next-Page` — yana bo'lsa).
 pub async fn replies(Path((key, parent)): Path<(String, i64)>, Query(q): Query<ListQuery>) -> Response {
     let (Some(id), Some(db)) = (parse_id(&key), crate::db::get()) else {
         return StatusCode::NOT_FOUND.into_response();

@@ -117,6 +117,38 @@ pub async fn id_me(token: &str) -> Option<serde_json::Value> {
     res.json().await.ok()
 }
 
+/// Kawaii ID mavsum reytingi (ochiq, `GET /api/v1/season/leaderboard`) — joriy (eng oxirgi to'ldirilgan) mavsum.
+/// Mavsum raqami ochiq API'da yo'q: 1 dan boshlab bo'sh bo'lmagan oxirgisi topiladi.
+pub async fn season_leaders(limit: u32) -> Vec<serde_json::Value> {
+    static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
+    let http = HTTP.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(concat!("kawaii-manga/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(5))
+            .build()
+            .expect("reqwest")
+    });
+    let mut best = Vec::new();
+    for season in 1..=12 {
+        let url = format!("{}/api/v1/season/leaderboard?season={season}&limit={limit}", id_url());
+        let rows = match http.get(&url).send().await {
+            Ok(r) if r.status().is_success() => r
+                .json::<serde_json::Value>()
+                .await
+                .ok()
+                .and_then(|mut v| v.get_mut("rows").map(|r| r.take()))
+                .and_then(|r| r.as_array().cloned())
+                .unwrap_or_default(),
+            _ => break,
+        };
+        if rows.is_empty() {
+            break;
+        }
+        best = rows;
+    }
+    best
+}
+
 /// Kawaii ID ommaviy API'si uchun HTTP mijoz (5 s chegara).
 fn id_http() -> &'static reqwest::Client {
     static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
@@ -361,8 +393,8 @@ mod tests {
     #[test]
     fn login_returns_to_page() {
         assert_eq!(
-            login_url("https://manga.kawaii.uz/manga/1"),
-            "https://id.kawaii.uz/auth/refresh?return=https%3A%2F%2Fmanga.kawaii.uz%2Fmanga%2F1"
+            login_url("https://manga.kawaii.uz/anime/1"),
+            "https://id.kawaii.uz/auth/refresh?return=https%3A%2F%2Fmanga.kawaii.uz%2Fanime%2F1"
         );
     }
 }

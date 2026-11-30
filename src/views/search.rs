@@ -1,6 +1,6 @@
 //! Tezkor qidiruv (`GET /search/quick?q=&t=`): yuqori paneldagi qidiruv oynasi uchun HTML bo'lak. `t` — nima
-//! qidirilishi (oynadagi tablar): asarlar (manga, manhwa, manhua, ranobe), personajlar, mualliflar, nashriyotlar
-//! (kawaii-api) va foydalanuvchilar (Kawaii ID). Personaj va odam sahifalari — anime.kawaii.uz'da. Enter bosilsa forma katalogga (`/catalog?q=`) o'tadi; bu bo'lak faqat
+//! qidirilishi (oynadagi tablar): animelar, fandublar, studiyalar, personajlar, odamlar, franshizalar, nashriyotlar
+//! (kawaii-api) va foydalanuvchilar (Kawaii ID). Enter bosilsa forma katalogga (`/catalog?q=`) o'tadi; bu bo'lak faqat
 //! yozish paytidagi takliflar.
 
 use axum::extract::Query;
@@ -9,17 +9,20 @@ use axum::response::{IntoResponse, Response};
 use maud::{Markup, html};
 use serde::Deserialize;
 
-use super::title::{avatar, href, img};
+use super::anime::{avatar, href, img};
 use super::icons::icon;
-use crate::api::{self, Card, PersonHit, StudioCard};
+use crate::api::{self, Card, FandubLite, FranchiseHit, PersonHit, StudioCard};
 use crate::auth::UserHit;
 use crate::fmt::label;
 
 /// Oynadagi tablar: (kalit, nom). Birinchisi — standart.
 pub const TABS: &[(&str, &str)] = &[
-    ("title", "Asarlar"),
+    ("anime", "Asarlar"),
+    ("fandub", "Fandublar"),
+    ("studio", "Studiyalar"),
     ("character", "Personajlar"),
-    ("person", "Mualliflar"),
+    ("person", "Odamlar"),
+    ("franchise", "Franshizalar"),
     ("publisher", "Nashriyotlar"),
     ("user", "Foydalanuvchilar"),
 ];
@@ -46,10 +49,17 @@ pub async fn quick(Query(q): Query<QuickQuery>) -> Response {
         hint(tab.0)
     } else {
         match tab.0 {
-            "title" => {
-                let enc: String = form_urlencoded::byte_serialize(q.as_bytes()).collect();
-                let r = api::get().titles(&format!("kind=manga&limit=8&sort=popularity&q={enc}")).await;
-                titles(&q, r.map(|l| l.data.clone()).unwrap_or_default().as_slice())
+            "anime" => {
+                let r = api::get().quick_search(&q).await;
+                titles(&q, &r.titles.data)
+            }
+            "fandub" => {
+                let r = api::get().quick_search(&q).await;
+                fandubs(&q, &r.fandubs.data)
+            }
+            "studio" => {
+                let r = api::get().studios(&q, "titles", "studio", 1, 8).await;
+                studios(&q, r.map(|l| l.data).unwrap_or_default().as_slice())
             }
             "publisher" => {
                 let r = api::get().studios(&q, "titles", "publisher", 1, 8).await;
@@ -57,6 +67,7 @@ pub async fn quick(Query(q): Query<QuickQuery>) -> Response {
             }
             "character" => people(&q, &api::get().search_people(&q).await.characters, "/character/"),
             "person" => people(&q, &api::get().search_people(&q).await.people, "/person/"),
+            "franchise" => franchises(&q, &api::get().franchises(&q).await),
             "user" => users(&q, &crate::auth::search_users(&q).await),
             _ => soon(tab.1),
         }
@@ -81,11 +92,14 @@ fn catalog_link(q: &str) -> String {
 /// Hali hech narsa yozilmagan: nima qidirish mumkinligi va kengaytirilgan qidiruv (katalog) havolasi.
 fn hint(tab: &str) -> Markup {
     let (text, link) = match tab {
-        "publisher" => ("Nashriyot nomini yozing — masalan, Shueisha yoki Kodansha", ("/catalog", "katalogda")),
-        "character" => ("Personaj ismini yozing — masalan, Luffy yoki Frieren", ("/catalog", "katalogda")),
-        "person" => ("Mangaka yoki yozuvchi ismini yozing — masalan, Eiichiro Oda", ("/catalog", "katalogda")),
+        "fandub" => ("Fandub nomini yozing — barcha jamoalar roʻyxati", ("/fandubs", "fandublar sahifasida")),
+        "studio" => ("Studiya nomini yozing — masalan, MAPPA yoki ufotable", ("/studios", "studiyalar sahifasida")),
+        "publisher" => ("Nashriyot nomini yozing — masalan, Shueisha yoki Kodansha", ("/studios", "studiyalar sahifasida")),
+        "character" => ("Personaj ismini yozing — masalan, Gojo yoki Frieren", ("/catalog", "katalogda")),
+        "person" => ("Seiyuu, rejissyor yoki muallif ismini yozing", ("/catalog", "katalogda")),
+        "franchise" => ("Franshiza nomini yozing — barcha fasllar va filmlar bitta qatorda", ("/catalog", "katalogda")),
         "user" => ("Foydalanuvchi ismi yoki @username", ("/catalog", "katalogda")),
-        _ => ("Kengaytirilgan qidiruv — tur, janr, yil va boshqa filtrlar bilan", ("/catalog", "katalogda")),
+        _ => ("Kengaytirilgan qidiruv — janr, yil, format va boshqa filtrlar bilan", ("/catalog", "katalogda")),
     };
     html! {
         div.qs-hint {
@@ -144,17 +158,64 @@ fn titles(q: &str, titles: &[Card]) -> Markup {
     }
 }
 
-/// Personajlar yoki odamlar (`base` — anime saytidagi sahifa yo'li: `/character/` yoki `/person/`).
+fn fandubs(q: &str, fandubs: &[FandubLite]) -> Markup {
+    html! {
+        @if fandubs.is_empty() { (empty(q)) } @else {
+            div.qs-list {
+                @for f in fandubs {
+                    a.qs-item href={ "/fandub/" (f.slug) } {
+                        (avatar(f.logo.as_ref(), &f.name, "av-qs"))
+                        span.qs-body {
+                            span.qs-name { (f.name) @if f.verified { (icon("verified", "i-4 t-p")) } }
+                            span.qs-meta { span { (f.titles) " ta anime" } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Personajlar yoki odamlar (`base` — sahifa yo'li: `/character/` yoki `/person/`).
 fn people(q: &str, list: &[PersonHit], base: &str) -> Markup {
     html! {
         @if list.is_empty() { (empty(q)) } @else {
             div.qs-list {
                 @for p in list {
-                    a.qs-item href={ (super::layout::ANIME_URL) (base) (p.id) } data-no-spa {
+                    a.qs-item href={ (base) (p.id) } {
                         (avatar(p.image.as_ref(), &p.name, "av-qs"))
                         span.qs-body {
                             span.qs-name { (p.name) }
                             @if let Some(n) = p.name_native.as_deref().filter(|n| !n.is_empty()) { span.qs-meta { span { (n) } } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Franshizalar: franshiza sahifasiga (ko'rish tartibi) olib boradi; mangalar franshizasi — ko'rsatilmaydi.
+fn franchises(q: &str, list: &[FranchiseHit]) -> Markup {
+    let list: Vec<&FranchiseHit> = list.iter().filter(|f| f.title.kind == "anime").collect();
+    html! {
+        @if list.is_empty() { (empty(q)) } @else {
+            div.qs-list {
+                @for f in list {
+                    a.qs-item href=(super::franchise::href(f.id)) {
+                        span.qs-poster.adult[super::gate::sensitive_card(&f.title)] {
+                            @if let Some(v) = f.title.poster.as_ref().and_then(|p| p.small()) { (img(Some(v), "", false)) } @else { (avatar(None, &f.title.title, "av-poster")) }
+                        }
+                        span.qs-body {
+                            span.qs-name { (f.title.title) }
+                            span.qs-meta {
+                                span.qs-chip { (f.titles) " ta anime" }
+                                @match (f.year_from, f.year_to) {
+                                    (Some(a), Some(b)) if a != b => { span { (a) "–" (b) } }
+                                    (Some(a), _) => { span { (a) } }
+                                    _ => {}
+                                }
+                            }
                         }
                     }
                 }
@@ -187,11 +248,11 @@ fn studios(q: &str, list: &[StudioCard]) -> Markup {
         @if list.is_empty() { (empty(q)) } @else {
             div.qs-list {
                 @for s in list {
-                    a.qs-item href={ "/catalog?studio=" (s.id) } {
-                        (avatar(s.logo.as_ref(), &s.name, "av-qs"))
+                    a.qs-item href={ "/studio/" (s.id) } {
+                        (super::studio::logo(s.logo.as_ref(), &s.name, "qs-st", false))
                         span.qs-body {
                             span.qs-name { (s.name) }
-                            span.qs-meta { span { "Nashriyot" } }
+                            span.qs-meta { span { (s.titles) " ta anime" } }
                         }
                     }
                 }
@@ -200,3 +261,37 @@ fn studios(q: &str, list: &[StudioCard]) -> Markup {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_titles_fandubs_and_catalog_link() {
+        let t = vec![Card {
+            id: 4847,
+            title: "Naruto".into(),
+            kind: "manga".into(),
+            format: Some("MANGA".into()),
+            year: Some(2002),
+            chapters: Some(700),
+            score: Some(8.03),
+            ..Default::default()
+        }];
+        let f = vec![FandubLite {
+            id: 2,
+            slug: "anibla".into(),
+            name: "Anibla".into(),
+            titles: 119,
+            ..Default::default()
+        }];
+        let html = titles("naru to", &t).into_string();
+        for s in ["/manga/4847", "Naruto", "Manga", "2002", "700 bob", "8.0", "/catalog?q=naru+to"] {
+            assert!(html.contains(s), "yo'q: {s}");
+        }
+        let html = fandubs("anib", &f).into_string();
+        for s in ["/fandub/anibla", "119 ta anime"] {
+            assert!(html.contains(s), "yo'q: {s}");
+        }
+        assert!(titles("xyz", &[]).into_string().contains("hech narsa topilmadi"));
+    }
+}

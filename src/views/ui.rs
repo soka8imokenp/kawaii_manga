@@ -1,21 +1,19 @@
 //! Umumiy UI bo'laklari — butun saytda bir xil ko'rinish uchun:
-//! - `anime_card` — asar kartasi (poster, nom, qisqa ma'lumot); telefonda 3 ustun. Anime (moslashuvlar) —
-//!   anime.kawaii.uz'ga olib boradi;
+//! - `anime_card` / `anime_grid` — anime kartasi (poster, nom, qisqa ma'lumot); telefonda 3 ustun;
 //! - `scroller` — chapga/o'ngga suriladigan qator (tugmalar, chetlarda yumshoq soya; `app.js` `[data-scroller]`);
 //! - `editor` — matn yozish (izoh, javob, sharh, baho): qalin, kursiv, tagiga chizilgan, o'chirilgan, spoyler
 //!   (faqat belgilangan so'zlar), iqtibos, havola (`app.js` `[data-rich]`, server — `crate::rich`);
 //! - `description` — uzun matn: qisqa ko'rinishda, "To'liq o'qish" bilan animatsiya bilan ochiladi va yopiladi
-//!   (`app.js` `[data-descs]`);
-//! - `pager` — sahifalar (1 … 4 5 6 … 20).
+//!   (`app.js` `[data-descs]`). Anime, epizod, personaj, odam, studiya va fandub tavsiflari shu bilan.
 
 use maud::{Markup, html};
 
-use super::title::{avatar, href, img};
+use super::anime::{avatar, href, img};
 use super::icons::icon;
 use crate::api::Card;
 use crate::fmt::label;
 
-/// Asar kartasi. `badge` — poster tepasida (masalan bog'liqlik turi: "Davomi"); `class`/`style` — ro'yxat
+/// Anime kartasi. `badge` — poster tepasida (masalan bog'liqlik turi: "Davomi"); `class`/`style` — ro'yxat
 /// cheklovlari uchun qo'shimcha (masalan "Barchasini ko'rsatish" bilan yashiriladiganlar).
 pub struct CardOpts<'a> {
     pub badge: Option<&'a str>,
@@ -36,13 +34,14 @@ pub fn anime_card(c: &Card, i: usize) -> Markup {
 pub fn anime_card_with(c: &Card, i: usize, o: &CardOpts) -> Markup {
     let meta: Vec<String> = [
         c.year.map(|y| y.to_string()),
-        c.episodes.filter(|n| *n > 1 && c.kind == "anime").map(|n| format!("{n} ep")),
+        c.episodes.filter(|n| *n > 1).map(|n| format!("{n} ep")),
         c.chapters.filter(|_| c.kind == "manga").map(|n| format!("{n} bob")),
         c.status.as_deref().filter(|s| *s == "RELEASING").map(|s| label("status", s)),
     ]
     .into_iter()
     .flatten()
     .collect();
+    // Anime (moslashuvlar, franshizalar) — anime.kawaii.uz'da
     let anime = c.kind == "anime";
     let link = if anime { super::layout::anime_href(c.id) } else { href(c.id) };
     let adult = super::gate::sensitive_card(c);
@@ -58,29 +57,6 @@ pub fn anime_card_with(c: &Card, i: usize, o: &CardOpts) -> Markup {
             }
             span.ct-name { (c.title) }
             span.ct-meta { (meta.join(" · ")) }
-        }
-    }
-}
-
-/// Sahifalar: 1 … cur-2 … cur+2 … N; `url(p)` — sahifa manzili.
-pub fn pager(url: impl Fn(u32) -> String, cur: u32, pages: u32) -> Markup {
-    if pages <= 1 {
-        return html! {};
-    }
-    let mut nums: Vec<u32> = vec![1, pages];
-    nums.extend((cur.saturating_sub(2)..=cur + 2).filter(|p| (1..=pages).contains(p)));
-    nums.sort_unstable();
-    nums.dedup();
-    html! {
-        nav.pager aria-label="Sahifalar" {
-            @if cur > 1 { a.pg.pg-nav href=(url(cur - 1)) rel="prev" aria-label="Oldingi sahifa" { (icon("chevron-left", "i-4")) } }
-            @else { span.pg.pg-nav.off aria-hidden="true" { (icon("chevron-left", "i-4")) } }
-            @for (i, p) in nums.iter().enumerate() {
-                @if i > 0 && *p > nums[i - 1] + 1 { span.pg-gap { "…" } }
-                @if *p == cur { span.pg.is-on aria-current="page" { (p) } } @else { a.pg href=(url(*p)) { (p) } }
-            }
-            @if cur < pages { a.pg.pg-nav href=(url(cur + 1)) data-page=(cur + 1) rel="next" aria-label="Keyingi sahifa" { (icon("chevron-right", "i-4")) } }
-            @else { span.pg.pg-nav.off aria-hidden="true" { (icon("chevron-right", "i-4")) } }
         }
     }
 }
@@ -143,6 +119,51 @@ pub fn editor(name: &str, placeholder: &str, max: usize, actions: Markup) -> Mar
                         button.rte-btn type="button" data-cmd=(cmd) title=(title) aria-label=(title) tabindex="-1" { (icon(ic, "")) }
                     }
                 }
+                div.rte-actions { (actions) }
+            }
+        }
+    }
+}
+
+/// Forum muharririning tugmalari (maqola va javob; postni tahrirlashda `app.js` shu nusxani `template#rte-tools`
+/// dan oladi): sarlavhalar · uslub · tekislash · ro'yxat, iqtibos, chiziq · havola, rasm, YouTube.
+pub fn full_tools() -> Markup {
+    const GROUPS: [&[(&str, &str, &str)]; 5] = [
+        &[("h2", "heading", "Sarlavha"), ("h3", "heading", "Kichik sarlavha")],
+        &[
+            ("bold", "bold", "Qalin (Ctrl+B)"),
+            ("italic", "italic", "Kursiv (Ctrl+I)"),
+            ("underline", "underline", "Tagiga chizilgan (Ctrl+U)"),
+            ("strike", "strike", "Oʻchirilgan"),
+            ("spoiler", "t-spoiler", "Spoyler — belgilangan soʻzlar yashiriladi"),
+        ],
+        &[("al-l", "align-left", "Chapga"), ("al-c", "align-center", "Oʻrtaga"), ("al-r", "align-right", "Oʻngga")],
+        &[("ul", "list", "Roʻyxat"), ("ol", "list-ol", "Raqamli roʻyxat"), ("quote", "quote", "Iqtibos"), ("hr", "minus", "Ajratuvchi chiziq")],
+        &[("link", "link", "Havola"), ("image", "image", "Rasm (havola orqali)"), ("youtube", "youtube", "YouTube video yoki treyler")],
+    ];
+    html! {
+        div.rte-top role="toolbar" aria-label="Matn uslubi" {
+            @for g in GROUPS {
+                div.rte-grp {
+                    @for (cmd, ic, title) in g {
+                        button.rte-btn.is-sm[*cmd == "h3"] type="button" data-cmd=(cmd) title=(title) aria-label=(title) tabindex="-1" { (icon(ic, "")) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Forum muharriri: tepada to'liq uslublar paneli, yozish maydoni (maqola kabi keng), pastda maslahat va `actions`.
+/// Server kengaytirilgan ro'yxat bo'yicha tozalaydi (`rich::clean_full`).
+pub fn editor_full(name: &str, placeholder: &str, max: usize, actions: Markup) -> Markup {
+    html! {
+        div.rte.rte-full.is-empty data-rich data-full data-max=(max) {
+            (full_tools())
+            div.rte-area contenteditable="true" role="textbox" aria-multiline="true" aria-label=(placeholder) data-placeholder=(placeholder) spellcheck="true" {}
+            input type="hidden" name=(name);
+            div.rte-bar {
+                span.rte-hint { "YouTube havolasini joylashtirsangiz — video boʻlib qoʻshiladi" }
                 div.rte-actions { (actions) }
             }
         }

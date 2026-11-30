@@ -3,7 +3,7 @@ name = "kawaii-manga"
 version = "0.1.0"
 edition = "2024"
 license = "Proprietary"
-description = "Kawaii Manga (manga.kawaii.uz): manga, manhva va ranobe sayti — server tomonda chiziladigan, minimal JS"
+description = "Kawaii Manga (manga.kawaii.uz): manga, manhwa va ranobe sayti — server tomonda chiziladigan, minimal JS"
 build = "build.rs"
 
 [[bin]]

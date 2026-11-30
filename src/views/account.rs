@@ -1,8 +1,8 @@
-//! Foydalanuvchiga xos yo'llar (keshlanmaydi): `/play/me`, `/play/stats`, `/play/img` (kim kirgan, Kawaii ID hisobi,
-//! avatar rangi uchun rasm), kirish/chiqish va faqat kompyuterda sinash uchun `/dev/login`.
+//! Foydalanuvchiga xos yo'llar (keshlanmaydi): pleyer uchun `/play/*` (kawaii-api'ga Kawaii ID JWT bilan, sayt orqali —
+//! brauzer uchun bir xil origin, CORS kerak emas), `/profil` sahifasi va faqat kompyuterda sinash uchun `/dev/login`.
 
 use axum::Form;
-use axum::extract::Query;
+use axum::extract::{Path, Query};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use maud::html;
@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::layout::{self, Crumb, Meta};
+use crate::api;
 use crate::auth::{self, Auth};
 
 /// JSON javob (axum'da `json` feature yoqilmagan — sayt boshqa joyda JSON qaytarmaydi).
@@ -94,6 +95,62 @@ pub async fn stats(headers: HeaderMap) -> Response {
     ))
 }
 
+/// API qaytargan imzolangan havolalarni (`…/v1/stream/<token>/…`) sayt orqali o'tadiganiga almashtiradi.
+fn via_site(v: &mut Value) {
+    let prefix = format!("{}/stream/", api::get().base());
+    for k in ["manifest", "thumbnails"] {
+        if let Some(Value::String(u)) = v.get_mut(k)
+            && let Some(rest) = u.strip_prefix(&prefix)
+        {
+            *u = format!("/play/stream/{rest}");
+        }
+    }
+}
+
+/// `GET /play/{episode|trailer}/{id}` — video havolasi (kawaii-api `…/playback`, foydalanuvchi JWT bilan).
+#[derive(Deserialize)]
+pub struct PlaybackQuery {
+    native: Option<u8>,
+}
+
+pub async fn playback(headers: HeaderMap, Path((kind, id)): Path<(String, i64)>, Query(pq): Query<PlaybackQuery>) -> Response {
+    let path = match kind.as_str() {
+        // `native=1` — brauzerning o'z HLS'i (MSE'siz Safari): AES kaliti niqobsiz (pleyer ochib bera olmaydi)
+        "episode" if pq.native == Some(1) => format!("/episodes/{id}/playback?native=1"),
+        "episode" => format!("/episodes/{id}/playback"),
+        "trailer" => format!("/trailers/{id}/playback"),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let s = match auth::auth(&headers) {
+        Auth::In(s) => s,
+        Auth::Expired => return need_login(true),
+        Auth::Out => return need_login(false),
+    };
+    match api::get().user_json(&path, &s.token).await {
+        Ok((200, mut v)) => {
+            via_site(&mut v);
+            // Eski API `pass`/`max_height` bermaydi — sayt JWT'dan biladi (pleyer: Pass bo'lsa 1080p, aks holda qulf)
+            if let Some(o) = v.as_object_mut()
+                && !o.contains_key("pass")
+            {
+                let pass = s.claims.has_pass();
+                o.insert("pass".into(), json!(pass));
+                o.insert("max_height".into(), json!((!pass).then_some(360)));
+            }
+            private(json(StatusCode::OK, &v))
+        }
+        Ok((401, _)) => need_login(true),
+        Ok((code, v)) => private(json(StatusCode::from_u16(code).unwrap_or(StatusCode::BAD_GATEWAY), &v)),
+        Err(e) => {
+            tracing::warn!("playback {kind}/{id}: kawaii-api: {}", match e {
+                api::Error::Unavailable(m) => m,
+                api::Error::NotFound => "404".into(),
+            });
+            StatusCode::BAD_GATEWAY.into_response()
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub struct ImgQuery {
     u: String,
@@ -133,6 +190,43 @@ pub async fn image(Query(q): Query<ImgQuery>) -> Response {
     r
 }
 
+fn safe(s: &str, extra: &str) -> bool {
+    !s.is_empty() && s.len() < 2048 && s.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+}
+
+/// `GET /play/stream/{token}/{*path}` — HLS playlist va lavhalar VTT'si (segmentlar to'g'ridan-to'g'ri R2'dan).
+pub async fn stream(headers: HeaderMap, Path((token, path)): Path<(String, String)>) -> Response {
+    // Faqat token (base64url + '.') va xavfsiz nisbiy yo'l — boshqa manzilga so'rov yasab bo'lmaydi
+    if !safe(&token, "-_.") || !safe(&path, "-_./") || path.contains("..") || path.starts_with('/') {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    // Playlist va kalit faqat shu saytning sahifasidan (pleyer). Video yuklovchi kengaytma o'z fonidan so'rasa
+    // brauzer `Sec-Fetch-Site: none`/`cross-site` yuboradi — rad etiladi. Sarlavha yo'q (juda eski brauzer) — ruxsat.
+    if !same_origin(&headers) {
+        return private((StatusCode::FORBIDDEN, "Video faqat Kawaii pleyerida").into_response());
+    }
+    match api::get().stream(&token, &path).await {
+        Ok((code, ctype, body)) => {
+            let mut r = (StatusCode::from_u16(code).unwrap_or(StatusCode::BAD_GATEWAY), body).into_response();
+            let h = r.headers_mut();
+            if let Ok(v) = HeaderValue::from_str(&ctype) {
+                h.insert(header::CONTENT_TYPE, v);
+            }
+            // AES-128 kaliti brauzer keshida qolmasin (API ham `no-store` beradi); playlist'lar — 60 s
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static(if path == "enc.key" { "private, no-store" } else { "private, max-age=60" }));
+            r
+        }
+        Err(_) => StatusCode::BAD_GATEWAY.into_response(),
+    }
+}
+
+/// So'rov shu saytning sahifasidanmi (`Sec-Fetch-Site: same-origin`); sarlavha bo'lmasa — ha (eski brauzerlar).
+fn same_origin(headers: &HeaderMap) -> bool {
+    match headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) {
+        Some(v) => v.eq_ignore_ascii_case("same-origin"),
+        None => true,
+    }
+}
 
 fn site() -> &'static str {
     auth::site_url()
@@ -144,7 +238,7 @@ pub struct LoginQuery {
     ret: Option<String>,
 }
 
-/// `GET /login?return=/manga/1` — Kawaii ID'da kirish yoki ro'yxatdan o'tish (Telegram orqali, parolsiz) va shu
+/// `GET /login?return=/anime/1` — Kawaii ID'da kirish yoki ro'yxatdan o'tish (Telegram orqali, parolsiz) va shu
 /// sahifaga qaytish. `return` bo'lmasa — `Referer` (sahifalar umumiy keshlanadi, havola hamma uchun bir xil `/login`).
 /// Faqat shu saytning yo'li qabul qilinadi (boshqa saytga yo'naltirib bo'lmaydi). Kirgan bo'lsa — darhol qaytadi.
 pub async fn login(headers: HeaderMap, Query(q): Query<LoginQuery>) -> Response {
@@ -269,7 +363,7 @@ pub struct DevForm {
     ret: Option<String>,
 }
 
-/// Faqat shu saytdagi nisbiy yo'l (`/manga/1`) — tashqi manzilga yo'naltirib bo'lmaydi.
+/// Faqat shu saytdagi nisbiy yo'l (`/anime/1`) — tashqi manzilga yo'naltirib bo'lmaydi.
 fn local_path(r: Option<&str>) -> String {
     let r = r.unwrap_or("/");
     let path = r.strip_prefix("http://localhost:8510").or_else(|| r.strip_prefix("http://127.0.0.1:8510")).unwrap_or(r);
@@ -337,9 +431,25 @@ pub async fn dev_logout() -> Response {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn stream_only_from_our_pages() {
+        use axum::http::{HeaderMap, HeaderValue};
+        let h = |v: Option<&str>| {
+            let mut m = HeaderMap::new();
+            if let Some(v) = v {
+                m.insert("sec-fetch-site", HeaderValue::from_str(v).unwrap());
+            }
+            m
+        };
+        assert!(super::same_origin(&h(Some("same-origin"))));
+        assert!(!super::same_origin(&h(Some("none"))), "kengaytma foni");
+        assert!(!super::same_origin(&h(Some("cross-site"))));
+        assert!(super::same_origin(&h(None)), "eski brauzer");
+    }
+
+    #[test]
     fn login_return_is_local_only() {
         use super::{local_only, referer_path};
-        assert_eq!(local_only("/manga/1").as_deref(), Some("/manga/1"));
+        assert_eq!(local_only("/anime/1").as_deref(), Some("/anime/1"));
         assert_eq!(local_only("//evil.com"), None);
         assert_eq!(local_only("https://evil.com"), None);
         assert_eq!(local_only("/\\evil.com"), None);
@@ -347,15 +457,32 @@ mod tests {
         assert_eq!(referer_path("https://manga.kawaii.uz/forum/3?x=1").as_deref(), Some("/forum/3?x=1"));
         assert_eq!(referer_path("http://localhost:8510").as_deref(), Some("/"));
         assert_eq!(referer_path("https://manga.kawaii.uz.evil.com/x"), None);
-        assert_eq!(referer_path("https://evil.com/manga/1"), None);
+        assert_eq!(referer_path("https://evil.com/anime/1"), None);
     }
 
     use super::*;
 
     #[test]
+    fn rewrites_stream_links_to_site() {
+        api::init("https://api.kawaii.uz/v1");
+        let mut v = json!({ "manifest": "https://api.kawaii.uz/v1/stream/abc.def/master.m3u8", "thumbnails": null, "pass": false });
+        via_site(&mut v);
+        assert_eq!(v["manifest"], "/play/stream/abc.def/master.m3u8");
+        assert!(v["thumbnails"].is_null());
+    }
+
+    #[test]
+    fn stream_path_is_validated() {
+        assert!(safe("eyJ2Ijo.abc-_", "-_."));
+        assert!(!safe("a b", "-_."));
+        assert!(safe("video/1080p/index.m3u8", "-_./"));
+        assert!(!safe("x?y", "-_./"));
+    }
+
+    #[test]
     fn dev_return_stays_on_site() {
-        assert_eq!(local_path(Some("/manga/1")), "/manga/1");
-        assert_eq!(local_path(Some("http://localhost:8510/manga/1")), "/manga/1");
+        assert_eq!(local_path(Some("/anime/1")), "/anime/1");
+        assert_eq!(local_path(Some("http://localhost:8510/anime/1")), "/anime/1");
         assert_eq!(local_path(Some("https://evil.com")), "/");
         assert_eq!(local_path(Some("//evil.com")), "/");
         assert_eq!(local_path(None), "/");

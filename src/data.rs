@@ -1,25 +1,33 @@
-//! Yangiliklar (namunaviy — kawaii-api'da yangiliklar hali yo'q): anime saytidagi bilan bir xil ro'yxat. Bosh
-//! sahifadagi lenta, o'qish — anime.kawaii.uz'da (`/news/{id}`).
+//! Namuna ma'lumot — hali manbasi yo'q bo'limlar uchun: yangiliklar (kawaii-api'da yangiliklar hali yo'q) va forum
+//! bo'limlari turlari (`TopicKind`). Qolgan hamma narsa — haqiqiy manbadan.
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TopicKind {
+    Discussion,
+    Event,
+    Manga,
+    Recommendation,
+    Spoiler,
+    Versus,
+    Dubbing,
+    Creative,
+    Offtop,
+    News,
+    Feedback,
+}
 
 pub struct News {
     pub id: &'static str,
-    /// Toifa: `anime`, `kawaii`, `dublyaj`, `tadbir`, `manga`
+    pub source: &'static str,
+    /// Toifa: `anime`, `kawaii`, `dublyaj`, `tadbir`, `manga` (URL'da inglizcha — `views::news::CATEGORIES`)
     pub category: &'static str,
     pub title: &'static str,
+    pub summary: &'static str,
     pub image: &'static str,
     pub created_at: &'static str,
-}
-
-/// Toifa nomi (anime saytidagi `views::news::CATEGORIES` bilan bir xil).
-pub fn category_name(c: &str) -> &'static str {
-    match c {
-        "anime" => "Anime",
-        "dublyaj" => "Dublyaj",
-        "kawaii" => "Kawaii",
-        "tadbir" => "Tadbirlar",
-        "manga" => "Manga",
-        _ => "Yangilik",
-    }
+    /// Matn xatboshilari
+    pub body: &'static [&'static str],
+    pub views: u32,
 }
 
 const P_OP: &str = "https://i.pinimg.com/736x/30/ff/42/30ff422aac17703702e408efe865df95.jpg";
@@ -37,9 +45,26 @@ const P_KIKI: &str = "https://i.pinimg.com/736x/be/56/e1/be56e11c6a37425626a3b47
 const P_HOWL: &str = "https://i.pinimg.com/1200x/46/f9/55/46f9552430ea825fe01527f501f78393.jpg";
 const P_NEWS: &str = "https://a.storyblok.com/f/178900/1460x821/8d9d2d9324/isshiki-san-wants-to-know-about-love.jpg/m/576x0/filters:quality(95)format(webp)";
 
+const LOREM: &[&str] = &[
+    "Eʼlon rasmiy saytda va studiyaning ijtimoiy tarmoqlaridagi sahifalarida eʼlon qilindi. Unga koʻra, ishlab chiqarish jadvalga muvofiq davom etmoqda va asosiy jamoa oʻzgarishsiz qoladi.",
+    "Muxlislar yangilikni iliq kutib olishdi: eʼlondan keyingi bir necha soat ichida treyler millionlab marta koʻrildi, ijtimoiy tarmoqlarda esa mavzu eng koʻp muhokama qilinganlar qatoriga chiqdi.",
+    "Kawaii jamoasi oʻzbekcha dublyajni premyeradan keyin imkon qadar tez chiqarishni rejalashtirmoqda. Yangi epizodlar chiqishi bilan Telegram botda va saytda bildirishnoma keladi.",
+    "Batafsil maʼlumot va yangiliklarni kuzatib borish uchun Kawaii Telegram kanaliga obuna boʻling.",
+];
+
 /// Yangiliklar (namunaviy — kawaii-api'da yangiliklar hali yo'q). Yangilari oldin.
 pub fn news() -> Vec<News> {
-    let n = |id, category, title, _summary: &'static str, image, created_at, _views: u32| News { id, category, title, image, created_at };
+    let n = |id, category, title, summary, image, created_at, views| News {
+        id,
+        source: "Kawaii Uz",
+        category,
+        title,
+        summary,
+        image,
+        created_at,
+        body: LOREM,
+        views,
+    };
     vec![
         n(
             "n1",

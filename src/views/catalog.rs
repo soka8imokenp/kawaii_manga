@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use maud::{Markup, html};
 use serde::Deserialize;
 
-use super::title::score_fmt;
+use super::anime::score_fmt;
 use crate::kinds::{self, Kind};
 use super::icons::icon;
 use super::layout::{self, Meta};
@@ -341,7 +341,7 @@ pub async fn random() -> Response {
     let query = format!("kind=manga&limit={PER_PAGE}&page={page}&sort=popularity");
     let to = match api::get().titles(&query).await {
         Ok(l) if !l.data.is_empty() => {
-            super::title::href(l.data[(x >> 32) as usize % l.data.len()].id)
+            super::anime::href(l.data[(x >> 32) as usize % l.data.len()].id)
         }
         _ => "/catalog".to_string(),
     };
@@ -429,7 +429,7 @@ fn peek_html(t: &api::Title) -> Markup {
             }
             @if let Some(d) = desc { p.pk-desc { (d) } }
             div.pk-tags {
-                @if let Some(a) = &t.age_rating { span.pk-chip.pk-age title=(a) { (super::title::age_short(a)) } }
+                @if let Some(a) = &t.age_rating { span.pk-chip.pk-age title=(a) { (super::anime::age_short(a)) } }
                 @for g in t.genres.iter().take(5) { span.pk-chip { (g.name) } }
             }
             @if !tags.is_empty() {
@@ -629,7 +629,7 @@ fn tri_chip(
             input.sr-only type="checkbox" name=(field) value=(id) checked[inc || exc];
             span.tri-mark aria-hidden="true" { (icon("plus", "i-3 tri-plus")) (icon("minus", "i-3 tri-minus")) }
             span.tri-t { (text) }
-            @if let Some(n) = count { span.chip-n { (super::title::compact(n)) } }
+            @if let Some(n) = count { span.chip-n { (super::anime::compact(n)) } }
             @if removable { button.chip-x type="button" data-tag-rm aria-label="Olib tashlash" { (icon("x", "i-3_5")) } }
         }
     }

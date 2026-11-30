@@ -10,38 +10,19 @@ use maud::{DOCTYPE, Markup, PreEscaped, html};
 use super::icons::{icon, sprite};
 use crate::assets::{self, THEME_SCRIPT, THEME_SCRIPT_SHA256};
 
-/// Boshqa Kawaii servislari. Forum, radio, personaj va odam sahifalari hozircha anime saytida (umumiy hamjamiyat,
-/// ma'lumot bir xil — kawaii-api).
+/// Tashqi sahifalar (hozircha boshqa servislar). Ichki sahifalar tayyor bo'lgach shu yerda almashtiriladi.
 pub const ID_URL: &str = "https://id.kawaii.uz";
-pub const ANIME_URL: &str = "https://anime.kawaii.uz";
-pub const FORUM_URL: &str = "https://anime.kawaii.uz/forum";
-pub const RADIO_URL: &str = "https://anime.kawaii.uz/radio";
-pub const NEWS_URL: &str = "https://anime.kawaii.uz/news";
+/// Radio — saytning o'z sahifasi (jonli efir, `views::radio`); ilovalar va asl sayt — `crate::radio::BASE`
+pub const RADIO_URL: &str = "/radio";
 pub const BOT_URL: &str = "https://t.me/kawaii_uz_bot";
+/// Anime sayti (asarlarning anime moslashuvlari shu yerda tomosha qilinadi)
+pub const ANIME_URL: &str = "https://anime.kawaii.uz";
 
 pub fn anime_href(id: i64) -> String {
     format!("{ANIME_URL}/anime/{id}")
 }
-
-pub fn character_href(id: i64) -> String {
-    format!("{ANIME_URL}/character/{id}")
-}
-
-pub fn person_href(id: i64) -> String {
-    format!("{ANIME_URL}/person/{id}")
-}
-
-/// Kirish havolasining boshi (`?return=<sahifa>` JS qo'shadi): Kawaii ID (muddati o'tgan bo'lsa yangilaydi, sessiya
-/// bo'lmasa kirish sahifasi), kompyuterda sinashda — `/dev/login`.
-pub fn login_base() -> String {
-    if crate::auth::handoff() {
-        "/login".into()
-    } else if crate::auth::dev_login() {
-        "/dev/login".into()
-    } else {
-        format!("{}/auth/refresh", crate::auth::id_url())
-    }
-}
+/// Video segmentlari shu yerdan keladi (kawaii-api imzolagan R2 havolalari) — CSP `connect-src`.
+const STREAM_ORIGIN: &str = "https://*.r2.cloudflarestorage.com";
 
 pub struct Meta<'a> {
     pub title: &'a str,
@@ -72,9 +53,11 @@ impl Crumb {
 pub fn html_headers(encoding: Option<&'static str>) -> HeaderMap {
     static CSP: OnceLock<HeaderValue> = OnceLock::new();
     let csp = CSP.get_or_init(|| {
+        // Pleyer: manifest kawaii-api'dan, video segmentlari R2'dan (imzolangan havolalar), MSE — `blob:`; hls.js (shifrlangan
+        // video: AES-128 ochish va transmux) Web Worker'da — `worker-src blob:` (aks holda asosiy oqimda, sekinroq)
         let api = crate::api::get().origin();
         HeaderValue::from_str(&format!(
-            "default-src 'self'; script-src 'self' 'sha256-{THEME_SCRIPT_SHA256}'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; connect-src 'self' {api}; media-src 'self' https:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+            "default-src 'self'; script-src 'self' 'sha256-{THEME_SCRIPT_SHA256}'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; connect-src 'self' {api} {STREAM_ORIGIN}; media-src 'self' https: blob:; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
         ))
         .expect("CSP")
     });
@@ -195,23 +178,25 @@ fn theme_button() -> Markup {
 
 fn avatar() -> Markup {
     // Kirgan bo'lsa app.js avatarni qo'yadi va `/profil` ga yo'naltiradi (sahifa hamma uchun bir xil — keshlanadi)
-    html! { a.avatar href=(login_base()) data-login data-no-spa data-me aria-label="Kawaii ID — kirish" title="Kirish" { (icon("user", "i-5")) } }
+    html! { a.avatar href=(super::player::login_base()) data-login data-no-spa data-me aria-label="Kawaii ID — kirish" title="Kirish" { (icon("user", "i-5")) } }
 }
 
 /// Katalog bo'limlari (yuqori paneldagi "Katalog" ro'yxati va telefon menyusi): (manzil, ikonka, nom).
+/// Birinchisi — taytllar (o'ng ustunda formatlar bo'yicha).
 const CATALOG: &[(&str, &str, &str)] = &[
-    ("/catalog", "layers", "Hammasi"),
-    ("/catalog?type=manga", "book", "Manga"),
-    ("/catalog?type=manhwa", "book", "Manhwa"),
-    ("/catalog?type=manhua", "book", "Manhua"),
-    ("/catalog?type=ranobe", "note", "Ranobe"),
+    ("/catalog", "layers", "Taytllar"),
+    ("/fandubs", "t-dubbing", "Fandublar"),
+    ("/studios", "play-outline", "Studiyalar"),
+    ("/franchises", "nodes", "Franshizalar"),
+    ("/characters", "users", "Personajlar"),
 ];
 
 /// Boshqa Kawaii servislari (katalog ostidagi panel, telefonda — belgini bosib turganda chiqadigan panel):
 /// (manzil, nom, qisqa izoh, belgi rangi). Manzili yo'qlari — hali ishga tushmagan ("Tez kunda").
 const SERVICES: &[(Option<&str>, &str, &str, &str)] = &[
     (Some(ANIME_URL), "Anime", "Oʻzbekcha anime", "#8a60c2"),
-    (Some(RADIO_URL), "Radio", "J-pop va OST", "#ff9f40"),
+    // Radio — ilovani yuklab olish sahifasi (Android, Windows, Linux); saytdagi efir — menyudagi "Radio"
+    (Some(crate::radio::BASE), "Radio", "J-pop va OST", "#ff9f40"),
     (None, "Wiki", "Anime ensiklopediyasi", "#2fc6a8"),
     (Some(ID_URL), "ID", "Yagona akkaunt", "#4d8dff"),
 ];
@@ -225,7 +210,8 @@ fn services() -> Markup {
                 span.svc-t { b { (name) } small { @if url.is_some() { (sub) } @else { "Tez kunda" } } }
             };
             @if let Some(u) = url {
-                a.svc href=(u) role="menuitem" data-no-spa { (inner) }
+                // Saytning o'z sahifasi (radio) — SPA bilan (chalayotgan radio to'xtamaydi), boshqa servislar — oddiy havola
+                a.svc href=(u) role="menuitem" data-no-spa[!u.starts_with('/')] { (inner) }
             } @else {
                 span.svc.is-soon aria-disabled="true" title="Tez kunda" { (inner) }
             }
@@ -244,10 +230,10 @@ fn services_pop() -> Markup {
     }
 }
 
-/// Katalog ro'yxatining o'ng ustuni: holat bo'yicha tezkor havolalar (katalog filtri `status=`).
-const TITLE_STATUSES: &[&str] = &["RELEASING", "FINISHED", "HIATUS", "NOT_YET_RELEASED"];
+/// Taytllar ro'yxatidagi turlar (katalog filtri `type=`).
+const TITLE_KINDS: [crate::kinds::Kind; 4] = crate::kinds::ALL;
 
-/// Kompyuter: "Katalog" — bosilganda ochiladigan ikki ustunli ro'yxat: chapda turlar, o'ngda holatlar va
+/// Kompyuter: "Katalog" — bosilganda ochiladigan ikki ustunli ro'yxat: chapda bo'limlar, o'ngda taytl formatlari va
 /// "Tasodifiy asar". JS'siz havolaning o'zi katalogga olib boradi.
 fn catalog_menu() -> Markup {
     html! {
@@ -266,9 +252,9 @@ fn catalog_menu() -> Markup {
                     }
                 }
                 div.cat-sub {
-                    span.cat-cap { "Holati" }
-                    @for s in TITLE_STATUSES {
-                        a.cat-link href={ "/catalog?status=" (s) } role="menuitem" { (crate::fmt::label("status", s)) }
+                    span.cat-cap { "Turi" }
+                    @for k in TITLE_KINDS {
+                        a.cat-link href={ "/catalog?type=" (k.key()) } role="menuitem" { (k.name()) }
                     }
                     a.cat-random href="/random" role="menuitem" data-no-spa {
                         (icon("dice", "i-5")) span { "Tasodifiy asar" }
@@ -283,14 +269,14 @@ fn catalog_menu() -> Markup {
     }
 }
 
-/// Kompyuter: menyu tugmasi ostidan ochiladigan ro'yxat (yangiliklar va bot) — anime saytidagi bilan bir xil. Telefondagi o'ngdan chiqadigan panel —
+/// Kompyuter: menyu tugmasi ostidan ochiladigan ro'yxat (yangiliklar va bot). Telefondagi o'ngdan chiqadigan panel —
 /// alohida (`menu`).
 fn more_menu() -> Markup {
     html! {
         div.nav-more data-drop {
             button.nav-btn type="button" aria-label="Boshqa boʻlimlar" title="Boshqa boʻlimlar" aria-haspopup="menu" aria-expanded="false" aria-controls="nav-drop" data-drop-btn { (icon("menu", "i-5")) }
             div.nav-drop #nav-drop role="menu" aria-label="Boshqa boʻlimlar" {
-                a.cat-row.drop-row href=(NEWS_URL) role="menuitem" data-no-spa { span.cat-ic { (icon("calendar", "i-4_5")) } span { b { "Yangiliklar" } small { "Anime olamidagi yangiliklar" } } }
+                a.cat-row.drop-row href="/news" role="menuitem" { span.cat-ic { (icon("calendar", "i-4_5")) } span { b { "Yangiliklar" } small { "Anime olamidagi yangiliklar" } } }
                 a.cat-row.drop-row href=(BOT_URL) role="menuitem" { span.cat-ic { (icon("telegram", "i-4_5")) } span { b { "Telegram bot" } small { "Botda tomosha qilish" } } }
             }
         }
@@ -306,9 +292,10 @@ fn topbar() -> Markup {
                 nav.topnav aria-label="Asosiy boʻlimlar" {
                     a.nav-btn href="/catalog" aria-label="Qidiruv" title="Qidiruv (/)" data-qs-open aria-controls="qs" { (icon("search", "i-4_5")) }
                     (catalog_menu())
-                    a.nav-btn href=(FORUM_URL) data-no-spa { (icon("forum", "i-4_5")) span { "Forumlar" } }
-                    div.nav-rd {
-                        a.nav-btn href=(RADIO_URL) data-no-spa { (icon("radio", "i-4_5 nav-rd-ic")) i.rd-eq.nav-rd-eq aria-hidden="true" { i {} i {} i {} } span { "Radio" } }
+                    a.nav-btn href="/forum" { (icon("forum", "i-4_5")) span { "Forumlar" } }
+                    // Radio: ustiga kelinganda (yoki radio sahifasidan chiqilganda) ostida kichik pleyer — `radio.js`
+                    div.nav-rd data-rd-nav data-js=(crate::assets::url("radio.js")) {
+                        a.nav-btn href=(RADIO_URL) { (icon("radio", "i-4_5 nav-rd-ic")) i.rd-eq.nav-rd-eq aria-hidden="true" { i {} i {} i {} } span { "Radio" } }
                     }
                     (more_menu())
                 }
@@ -330,7 +317,7 @@ fn mobile_bar() -> Markup {
             a.mb-back href="/" data-back aria-label="Ortga" { (icon("chevron-left", "i-5")) }
             form.msearch action="/catalog" method="get" role="search" {
                 (icon("search", "i-5"))
-                input type="search" name="q" placeholder="Manga, manhwa, ranobe…" aria-label="Asar qidirish" autocomplete="off" enterkeyhint="search" maxlength="100";
+                input type="search" name="q" placeholder="Manga qidirish…" aria-label="Manga qidirish" autocomplete="off" enterkeyhint="search" maxlength="100";
             }
         }
     }
@@ -370,7 +357,7 @@ fn bottom_bar(path: &str) -> Markup {
     };
     html! {
         nav.bbar aria-label="Pastki menyu" {
-            // Saqlangan — profildagi ro'yxatlar ("Hammasi")
+            // Saqlangan — profildagi anime ro'yxatlari ("Hammasi")
             a.bbar-btn.is-on[on("/profil")] href="/profil#lists" data-no-spa aria-current=[on("/profil").then_some("page")] {
                 (icon("bookmark", "i-6")) span { "Saqlangan" } @if on("/profil") { i.bbar-dot {} }
             }
@@ -380,8 +367,8 @@ fn bottom_bar(path: &str) -> Markup {
             a.bbar-home.is-on[on("/")] href="/" aria-label="Bosh sahifa (bosib turing — Kawaii servislari)" data-svc-hold aria-current=[on("/").then_some("page")] {
                 span.mark {} @if on("/") { i.bbar-dot {} }
             }
-            a.bbar-btn href=(RADIO_URL) data-no-spa {
-                (icon("radio", "i-6")) span { "Radio" }
+            a.bbar-btn.is-on[on("/radio")] href=(RADIO_URL) aria-current=[on("/radio").then_some("page")] {
+                (icon("radio", "i-6")) span { "Radio" } @if on("/radio") { i.bbar-dot {} }
             }
             button.bbar-btn type="button" data-menu-open aria-controls="menu" aria-expanded="false" { (icon("menu", "i-6")) span { "Menyu" } }
         }
@@ -403,7 +390,7 @@ fn menu() -> Markup {
                 button.mn-x type="button" data-menu-close aria-label="Yopish" { (icon("x", "i-5")) }
             }
             div.mn-card {
-                a.menu-profile href=(login_base()) data-login data-no-spa data-me-menu {
+                a.menu-profile href=(super::player::login_base()) data-login data-no-spa data-me-menu {
                     span.menu-av { (icon("user", "i-5")) }
                     span.menu-pt { b { "Kirish" } span { "Kawaii ID — Telegram orqali, parolsiz" } }
                     (icon("chevron-right", "i-4"))
@@ -454,8 +441,8 @@ fn menu() -> Markup {
             details.mn-grp {
                 summary { "Hamjamiyat" (icon("chevron-down", "i-4")) }
                 nav.mn-in aria-label="Hamjamiyat" {
-                    (row(FORUM_URL, "forum", "Forumlar"))
-                    (row(NEWS_URL, "calendar", "Yangiliklar"))
+                    (row("/forum", "forum", "Forumlar"))
+                    (row("/news", "calendar", "Yangiliklar"))
                 }
             }
             details.mn-grp {
@@ -486,7 +473,7 @@ fn footer(home: bool) -> Markup {
             div.footer-in {
                 div.footer-about {
                     (logo())
-                    p { "Manga, manhwa, manhua va ranobe oʻzbek tilida — bir joyda. Roʻyxat tuzing, baho bering, sharh yozing va sevimli asaringizning anime moslashuvini Kawaii Anime'da tomosha qiling." }
+                    p { "Manga, manhwa, manhua va ranobe oʻzbek tilida: oʻqing, taqriz yozing, forumda muhokama qiling va reytingda koʻtariling." }
                     div.footer-social {
                         a href="https://instagram.com/kawaii.uz.official" aria-label="Instagram" { (icon("instagram", "i-5")) }
                         a href="https://t.me/kawaii_uz_official" aria-label="Telegram" { (icon("telegram", "i-5")) }
@@ -496,8 +483,8 @@ fn footer(home: bool) -> Markup {
                     h2 { "Navigatsiya" }
                     a href="/" { "Asosiy" }
                     a href="/catalog" { "Katalog" }
-                    a href=(ANIME_URL) { "Kawaii Anime" }
-                    a href=(FORUM_URL) { "Forumlar" }
+                    a href="/forum" { "Forumlar" }
+                    a href="/news" { "Yangiliklar" }
                     a href=(RADIO_URL) { "Radio" }
                 }
                 nav.footer-col aria-label="Yordam" {
