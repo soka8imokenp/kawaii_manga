@@ -241,9 +241,16 @@ async fn comment_targets(list: Vec<lists::MyComment>) -> Vec<(lists::MyComment, 
 }
 
 /// `GET /profil` — kirmagan bo'lsa Kawaii ID'ga (qaytishda shu sahifa).
+/// Vercel'dagi sinov nusxasi (`*.vercel.app`): Kawaii ID kirishi u yerda ishlamaydi (sessiya cookie'si `.kawaii.uz`
+/// domenida, qaytish manzili — manga.kawaii.uz), shuning uchun profil o'rnida namuna ko'rsatiladi.
+fn preview_host(headers: &HeaderMap) -> bool {
+    headers.get(header::HOST).and_then(|h| h.to_str().ok()).is_some_and(|h| h.ends_with(".vercel.app"))
+}
+
 pub async fn handler(headers: HeaderMap) -> Response {
     let s = match auth::auth(&headers) {
         Auth::In(s) => s,
+        _ if preview_host(&headers) => return sample(true).await,
         _ => return private(Redirect::to(&login_href("/profil")).into_response()),
     };
     let (p, svc) = tokio::join!(
@@ -271,6 +278,11 @@ pub async fn demo() -> Response {
     if !auth::dev_login() {
         return layout::not_found();
     }
+    sample(false).await
+}
+
+/// Namunaviy profil (dizaynni ko'rish uchun); `notice` — sinov nusxasida tepada izoh.
+async fn sample(notice: bool) -> Response {
     let p: Profile = serde_json::from_value(serde_json::json!({
         "account": {"username": "amirkhan", "display_name": "Amirkhan",
                     "avatar_url": "https://cdn.kawaii.uz/api/title/4895/poster/fd8d380eb6ef27e8_s_small.avif",
@@ -292,8 +304,13 @@ pub async fn demo() -> Response {
     };
     let svc = Service::load(account).await;
     private(layout::page(
-        Meta { title: "Profil (namuna) — Kawaii", description: "", path: "/dev/profil-demo", crumbs: vec![Crumb::here("Profil (namuna)")] },
-        page(&p, true, &svc),
+        Meta { title: "Profil (namuna) — Kawaii", description: "", path: "/profil", crumbs: vec![Crumb::here("Profil (namuna)")] },
+        html! {
+            @if notice {
+                p.prf-note { (icon("warning", "i-4")) "Bu namuna profil: sinov nusxasida Kawaii ID bilan kirib boʻlmaydi. Oʻz profilingiz manga.kawaii.uz ishga tushganda ochiladi." }
+            }
+            (page(&p, true, &svc))
+        },
     ))
 }
 

@@ -2224,6 +2224,8 @@ li.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
 // o'qilgan bob — `kr-last:{asar}`. Rahmat, baho, eslatmalar, shikoyat — `/reader/*` (Kawaii ID bilan).
 var RD_KEYS = { prev: "ArrowLeft", next: "ArrowRight", prevCh: "[", nextCh: "]", toc: "m", full: "f" };
 var keyName = function (k) { return ({ ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", " ": "Space" })[k] || (k.length === 1 ? k.toUpperCase() : k); };
+// Vercel'dagi sinov nusxasi: Kawaii ID'ga kirish u yerda ishlamaydi — "Kirish" havolalari namuna profilga
+if (/\.vercel\.app$/.test(location.hostname)) document.querySelectorAll("[data-login]").forEach(function (a) { a.href = "/profil"; a.removeAttribute("data-login"); });
 function initReader() {
 var rd = document.querySelector("[data-reader]");
 var lsGet = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };

@@ -6508,3 +6508,7 @@ a.rdr-next:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -14px rg
 .chl { display: flex; flex-direction: column; border-top: 1px solid var(--fg-10); }
 .chl-row { grid-template-columns: 48px minmax(0, 1fr) auto auto; border-bottom: 1px solid var(--fg-5); border-radius: 0; }
 .chl-go { color: var(--fg-50); }
+
+/* Sinov nusxasidagi namuna profil izohi */
+.prf-note { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; font-size: 13.5px; color: var(--fg-60); background: var(--p-10); border: 1px solid var(--p-25); }
+.prf-note .i { flex: none; color: var(--p); }
