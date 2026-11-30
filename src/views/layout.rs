@@ -276,8 +276,8 @@ fn more_menu() -> Markup {
         div.nav-more data-drop {
             button.nav-btn type="button" aria-label="Boshqa boʻlimlar" title="Boshqa boʻlimlar" aria-haspopup="menu" aria-expanded="false" aria-controls="nav-drop" data-drop-btn { (icon("menu", "i-5")) }
             div.nav-drop #nav-drop role="menu" aria-label="Boshqa boʻlimlar" {
-                a.cat-row.drop-row href="/news" role="menuitem" { span.cat-ic { (icon("calendar", "i-4_5")) } span { b { "Yangiliklar" } small { "Anime olamidagi yangiliklar" } } }
-                a.cat-row.drop-row href=(BOT_URL) role="menuitem" { span.cat-ic { (icon("telegram", "i-4_5")) } span { b { "Telegram bot" } small { "Botda tomosha qilish" } } }
+                a.cat-row.drop-row href="/news" role="menuitem" { span.cat-ic { (icon("calendar", "i-4_5")) } span { b { "Yangiliklar" } small { "Manga va anime olamidagi yangiliklar" } } }
+                a.cat-row.drop-row href=(BOT_URL) role="menuitem" { span.cat-ic { (icon("telegram", "i-4_5")) } span { b { "Telegram bot" } small { "Kawaii bot" } } }
             }
         }
     }

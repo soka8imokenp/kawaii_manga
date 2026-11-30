@@ -2274,22 +2274,35 @@ var cur = 0;
 var pgEls = rd.querySelectorAll("[data-rdr-pg]"), bar = rd.querySelector("[data-rdr-bar]"), pct = rd.querySelector("[data-rdr-pct]");
 var posKey = "kr-pos:" + title + ":" + ch;
 var markRead = function () {
+if (n) progress(n, n);
 var read = lsGet("kr-read:" + title, []);
 if (read.indexOf(ch) < 0) { read.push(ch); lsSet("kr-read:" + title, read.slice(-2000)); }
 rd.querySelectorAll('.rdr-ch[data-ch="' + ch + '"]').forEach(function (a) { a.classList.add("is-read"); });
+};
+// O'qish tarixi (Kawaii ID bilan, `POST /me/progress`): bob — `episode`, yetib kelgan sahifa — `pos`, jami — `dur`;
+// profildagi "Bob" va "Sahifa" hisoblari va bosh sahifadagi "O'qish tarixi" shundan. Kirmagan bo'lsa — jim
+var progT = 0, progMax = 0;
+var progress = function (pos, dur) {
+if (pos <= progMax) return;
+progMax = pos; clearTimeout(progT);
+progT = setTimeout(function () {
+var body = new URLSearchParams({ episode: chId, title: title, pos: pos, dur: dur, anime: rd.dataset.tname || "", name: rd.dataset.cname || "", img: rd.dataset.poster || "", href: location.pathname });
+fetch("/me/progress", { method: "POST", credentials: "same-origin", headers: { "x-kawaii": "1", "content-type": "application/x-www-form-urlencoded" }, body: body }).catch(function () {});
+}, 1500);
 };
 var show = function (i) {
 cur = Math.max(0, Math.min(n - 1, i));
 pgEls.forEach(function (e) { e.textContent = cur + 1; });
 if (bar && n) bar.style.width = ((cur + 1) / n * 100) + "%";
 lsSet(posKey, cur);
+if (n) progress(cur + 1, n);
 };
 lsSet("kr-last:" + title, ch);
 var paged = function () { return !text && st.mode === "paged"; };
 // Vertikal/lenta: qaysi sahifa ko'rinib turgani (ekran o'rtasidagi) va aylantirish ulushi
 var onScroll = function () {
 var h = document.documentElement, max = h.scrollHeight - innerHeight, p = max > 0 ? scrollY / max : 1;
-if (text || !n) { if (bar) bar.style.width = (p * 100) + "%"; if (pct) pct.textContent = Math.round(p * 100); }
+if (text || !n) { if (bar) bar.style.width = (p * 100) + "%"; if (pct) pct.textContent = Math.round(p * 100); progress(Math.round(p * 100), 100); }
 if (p > 0.97) markRead();
 if (!paged() && n) {
 var mid = innerHeight / 2, i = cur;
@@ -3222,7 +3235,7 @@ var st = b.dataset.plBulkSt, picked = Array.prototype.slice.call(pl.querySelecto
 if (!picked.length) return;
 b.disabled = true;
 Promise.all(picked.map(function (r) { return post("/me/list", { id: r.dataset.id, status: st }).then(function () { plSet(r, st); }); }))
-.then(function () { kvToast(st ? picked.length + " ta anime: " + b.textContent.trim() : picked.length + " ta anime olib tashlandi", "success"); })
+.then(function () { kvToast(st ? picked.length + " ta asar: " + b.textContent.trim() : picked.length + " ta asar olib tashlandi", "success"); })
 .catch(function (err) { if (err.message !== "login") kvToast(err.message, "error"); })
 .finally(function () { b.disabled = false; pl.querySelectorAll("[data-pl-pick]:checked").forEach(function (c) { c.checked = false; }); plPicked(); plCount(); plApply(); });
 });
@@ -3317,7 +3330,7 @@ hooks: { setCursor: [function (u) {
 var i = u.cursor.idx;
 if (i == null || data[0][i] == null) { chTip.classList.remove("on"); return; }
 var t = new Date(data[0][i] * 1000);
-chTip.innerHTML = "<b>" + data[1][i] + " daqiqa</b><span>" + data[2][i] + " epizod · " + t.toLocaleDateString("uz-UZ", { day: "numeric", month: "long" }) + "</span>";
+chTip.innerHTML = "<b>" + data[1][i] + " sahifa</b><span>" + data[2][i] + " bob · " + t.toLocaleDateString("uz-UZ", { day: "numeric", month: "long" }) + "</span>";
 var x = u.valToPos(data[0][i], "x") + u.bbox.left / devicePixelRatio;
 chTip.style.setProperty("--x", Math.round(Math.min(Math.max(x, 70), chartBox.clientWidth - 70)) + "px");
 chTip.classList.add("on");

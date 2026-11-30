@@ -33,10 +33,10 @@ pub struct Entry {
     pub info: Value,
     pub added_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
-    /// Oxirigacha ko'rilgan epizodlar soni
+    /// Oxirigacha o'qilgan boblar soni
     pub done: i64,
     pub watched_at: Option<DateTime<Utc>>,
-    /// Oxirgi ko'rilgan epizod nomi ("12-epizod")
+    /// Oxirgi o'qilgan bob nomi ("12-bob")
     pub last_ep: Option<String>,
 }
 
@@ -56,7 +56,8 @@ pub fn snapshot(c: &Card) -> Value {
         "title": c.title,
         "poster": c.poster.as_ref().and_then(|p| p.small()).map(|v| v.url.clone()),
         "format": c.format,
-        "episodes": c.episodes,
+        // Manga uchun jami — boblar (anime qolgan ma'lumotlarda — epizodlar)
+        "episodes": c.chapters.or(c.episodes),
         "year": c.year,
         "score": c.score,
         "genres": c.genres.iter().map(|g| json!({ "id": g.id, "name": g.name })).collect::<Vec<_>>(),
@@ -196,7 +197,7 @@ pub async fn counts(db: &PgPool, account: Uuid) -> Counts {
              (SELECT count(*) FROM anime_lists WHERE account_id = $1) AS listed,
              (SELECT count(*) FROM anime_lists WHERE account_id = $1 AND status = 'completed') AS completed,
              (SELECT count(*) FROM watch_history WHERE account_id = $1 AND duration > 0 AND position >= duration * 0.85) AS episodes,
-             (SELECT COALESCE(sum(LEAST(position, duration)), 0)::bigint / 60 FROM watch_history WHERE account_id = $1) AS minutes,
+             (SELECT COALESCE(sum(LEAST(position, duration)), 0)::bigint FROM watch_history WHERE account_id = $1) AS minutes,
              (SELECT count(*) FROM comments WHERE account_id = $1 AND deleted_at IS NULL) AS comments",
     )
     .bind(account)
@@ -214,12 +215,12 @@ pub async fn counts(db: &PgPool, account: Uuid) -> Counts {
     }
 }
 
-/// Faollik grafigi: so'nggi `DAYS` kun, har kuni (daqiqa, oxirigacha ko'rilgan epizodlar) — eskisidan yangisiga
+/// Faollik grafigi: so'nggi `DAYS` kun, har kuni (o'qilgan sahifalar, oxirigacha o'qilgan boblar) — eskisidan yangisiga
 pub const DAYS: usize = 90;
 
 pub async fn activity(db: &PgPool, account: Uuid) -> Vec<(i64, i64)> {
     let rows: Vec<(i32, i64, i64)> = sqlx::query_as(
-        "SELECT (current_date - updated_at::date)::int AS ago, (sum(LEAST(position, duration)) / 60)::bigint,
+        "SELECT (current_date - updated_at::date)::int AS ago, sum(LEAST(position, duration))::bigint,
                 count(*) FILTER (WHERE duration > 0 AND position >= duration * 0.85)
          FROM watch_history WHERE account_id = $1 AND updated_at > now() - interval '90 days' GROUP BY 1",
     )

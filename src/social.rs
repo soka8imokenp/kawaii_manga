@@ -666,9 +666,9 @@ pub async fn notify<'e, E: sqlx::PgExecutor<'e>>(
 
 /// Bildirishnoma toifalari: kalit, nom, ichidagi turlar (`kind`). "Hammasi" — bo'sh kalit.
 pub const NTF_CATS: &[(&str, &str, &[&str])] = &[
-    ("episodes", "Epizodlar", &["fandub_voice"]),
+    ("episodes", "Boblar", &["fandub_voice", "new_chapter"]),
     ("replies", "Javoblar", &["comment_reply", "forum_reply"]),
-    ("fandub", "Fandublar", &["fandub_post"]),
+    ("fandub", "Jamoalar", &["fandub_post"]),
     ("other", "Boshqa", &["system"]),
 ];
 

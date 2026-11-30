@@ -168,7 +168,7 @@ pub async fn list_status(headers: HeaderMap, Form(f): Form<ListForm>) -> Respons
     let info = match status {
         Some(_) => match crate::api::get().title(f.id).await {
             Ok(t) => Some(crate::lists::snapshot(&t.card())),
-            Err(_) => return err(StatusCode::NOT_FOUND, "Anime topilmadi"),
+            Err(_) => return err(StatusCode::NOT_FOUND, "Asar topilmadi"),
         },
         None => None,
     };
@@ -425,6 +425,14 @@ fn notification(n: &social::Notification) -> Markup {
     let i = |k: &str| d.get(k).and_then(|v| v.as_i64());
     // (havola, belgi, kimdan/sarlavha, matn, qaysi tayt/joyda, rasm)
     let (href, ic, title, text, place, img) = match n.kind.as_str() {
+        "new_chapter" => (
+            format!("{}/read/{}", super::anime::href(i("title_id").unwrap_or(0)), s("chapter")),
+            "book",
+            s("team"),
+            format!("{}-bob chiqdi", s("chapter")),
+            s("title"),
+            s("poster"),
+        ),
         "fandub_voice" => {
             let ep = d.get("episode").and_then(|v| v.as_f64()).map(super::anime::episode_label).unwrap_or_default();
             (
@@ -484,7 +492,7 @@ fn notification_list(list: &[social::Notification], filtered: bool) -> Markup {
             @if filtered {
                 div.ntf-empty { (icon("search", "i-6")) b { "Hech narsa topilmadi" } span.muted { "Boshqa toifa yoki filtrni tanlab koʻring." } }
             } @else {
-                div.ntf-empty { (icon("bell", "i-6")) b { "Hozircha bildirishnoma yoʻq" } span.muted { "Fandubga obuna boʻlib, qoʻngʻiroqchani yoqing — yangi ovoz qoʻshilganda shu yerda koʻrasiz." } }
+                div.ntf-empty { (icon("bell", "i-6")) b { "Hozircha bildirishnoma yoʻq" } span.muted { "Asarni roʻyxatga qoʻshing — yangi bob chiqqanda va izohingizga javob yozilganda shu yerda koʻrasiz." } }
             }
         } @else {
             div.ntf-list { @for n in list { (notification(n)) } }
@@ -560,7 +568,7 @@ pub async fn panel(headers: HeaderMap, Query(q): Query<NtfQuery>) -> Response {
             div.ntf-empty.ntf-out {
                 span.ntf-empty-ic { (icon("bell", "i-5")) }
                 b { "Kawaii ID bilan kiring" }
-                span { "Yangi epizodlar va javoblar haqida shu yerda xabar beramiz" }
+                span { "Yangi boblar va javoblar haqida shu yerda xabar beramiz" }
                 a.ntf-login href="/login" data-login data-no-spa { (icon("user", "i-4")) "Kirish" }
             }
         });
@@ -845,7 +853,7 @@ pub async fn progress(headers: HeaderMap, Form(f): Form<ProgressForm>) -> Respon
     }
 }
 
-/// `GET /me/history` — bosh sahifadagi "Tomosha tarixi" (HTML bo'lak; bo'sh bo'lsa — bo'sh javob).
+/// `GET /me/history` — bosh sahifadagi "O'qish tarixi" (HTML bo'lak; bo'sh bo'lsa — bo'sh javob).
 pub async fn history(headers: HeaderMap) -> Response {
     let (Auth::In(s), Some(pool)) = (auth::auth(&headers), db::get()) else {
         return html_part(html! {});

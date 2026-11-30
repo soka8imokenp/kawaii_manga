@@ -119,7 +119,9 @@ pub fn render(t: &Title, ch: &Chapter, list: &[ChapterLite], comments: i64) -> M
         None => html! { span.rdr-btn.is-off aria-hidden="true" { (icon(ic, "i-5")) } },
     };
     html! {
-        div.rdr data-reader data-title=(t.id) data-ch=(label(ch.number)) data-chid=(ch.id) data-text[text] data-mode=(mode) data-pages=(pages) {
+        div.rdr data-reader data-title=(t.id) data-ch=(label(ch.number)) data-chid=(ch.id) data-text[text] data-mode=(mode) data-pages=(pages)
+            data-tname=(t.title) data-cname=(chapter_name(ch.number, ch.name.as_deref()))
+            data-poster=[t.images.poster.as_ref().and_then(|p| p.small()).map(|v| v.url.as_str())] {
             header.rdr-top {
                 div.rdr-l {
                     a.rdr-btn href=(back) aria-label="Asarga qaytish" title="Asarga qaytish" { (icon("chevron-left", "i-5")) }

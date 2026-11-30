@@ -224,7 +224,7 @@ async fn comment_targets(list: Vec<lists::MyComment>) -> Vec<(lists::MyComment, 
     let news = crate::data::news();
     let names = futures::future::join_all(list.iter().map(|c| async {
         if let Some(t) = c.title_id {
-            let name = api.title(t).await.map(|t| t.title).unwrap_or_else(|_| "Anime".into());
+            let name = api.title(t).await.map(|t| t.title).unwrap_or_else(|_| "Asar".into());
             (super::anime::href(t), name)
         } else if let Some(n) = &c.news_id {
             let name = news.iter().find(|x| x.id == n).map_or("Yangilik".to_string(), |x| x.title.to_string());
@@ -275,7 +275,7 @@ pub async fn demo() -> Response {
         "account": {"username": "amirkhan", "display_name": "Amirkhan",
                     "avatar_url": "https://cdn.kawaii.uz/api/title/4895/poster/fd8d380eb6ef27e8_s_small.avif",
                     "banner_url": "https://cdn.kawaii.uz/api/title/4895/banner/06ff2b8b6f3b9a46_s_max.avif",
-                    "bio": "Anime ishqibozi. Fandub ovozlarini yaxshi ko'raman.", "created_at": "2025-11-12T10:00:00Z"},
+                    "bio": "Manga ishqibozi. Manhwa va ranobe o'qishni yaxshi ko'raman.", "created_at": "2025-11-12T10:00:00Z"},
         "level": 6, "xp_total": 1342, "xp_into_level": 342, "xp_needed": 400,
         "rank": {"label": "GOLD II", "display_label": "GOLD II", "season_xp": 1200, "next_label": "GOLD I", "next_xp": 1500},
         "honor_level": 5, "streak_days": 4, "kawaii_pass_until": "2099-01-01T00:00:00Z",
@@ -463,21 +463,21 @@ fn shell(p: &Profile, own: bool, stats: &[(&str, String)], moment: Markup, tabs:
     }
 }
 
-// ── Anime servisining profili ───────────────────────────────────────────────────────────────────────────────
+// ── Manga servisining profili ───────────────────────────────────────────────────────────────────────────────
 
 fn page(p: &Profile, own: bool, s: &Service) -> Markup {
     let c = &s.counts;
-    let hours = c.minutes / 60;
+    // O'quvchidan: o'qilgan boblar va sahifalar (`watch_history` — bob = `episode_id`, sahifa = `position`)
     let stats: Vec<(&str, String)> = vec![
         ("Roʻyxatda", num(c.listed as u64)),
-        ("Koʻrilgan", num(c.completed as u64)),
-        ("Epizod", num(c.episodes as u64)),
-        ("Soat", num(hours as u64)),
+        ("Oʻqilgan", num(c.completed as u64)),
+        ("Bob", num(c.episodes as u64)),
+        ("Sahifa", num(c.minutes as u64)),
         ("Izoh", num(c.comments as u64)),
     ];
     let favs = s.entries.iter().filter(|e| e.fav).count() as i64 + s.characters.len() as i64 + s.studios.len() as i64;
     let tabs = [
-        ("lists", "Animelar", Some(s.entries.len() as i64), lists_view(own, &s.entries)),
+        ("lists", "Asarlar", Some(s.entries.len() as i64), lists_view(own, &s.entries)),
         ("favorites", "Sevimlilar", Some(favs), favorites_view(s)),
         ("comments", "Izohlar", Some(c.comments), comments_view(&s.comments)),
         ("activity", "Faollik", None, activity_view(s)),
@@ -485,10 +485,10 @@ fn page(p: &Profile, own: bool, s: &Service) -> Markup {
     shell(p, own, &stats, moment(&s.entries), &tabs)
 }
 
-/// Banner ostidagi vitrina: hozir ko'rayotganlari (jarayon chizig'i bilan), bo'lmasa — sevimli animelari
+/// Banner ostidagi vitrina: hozir o'qiyotganlari (jarayon chizig'i bilan), bo'lmasa — sevimli asarlari
 fn moment(entries: &[lists::Entry]) -> Markup {
     let now: Vec<&lists::Entry> = entries.iter().filter(|e| matches!(e.status.as_deref(), Some("watching" | "rewatching"))).take(6).collect();
-    let (title, list) = if now.is_empty() { ("Sevimlilari", entries.iter().filter(|e| e.fav).take(6).collect::<Vec<_>>()) } else { ("Hozir koʻryapti", now) };
+    let (title, list) = if now.is_empty() { ("Sevimlilari", entries.iter().filter(|e| e.fav).take(6).collect::<Vec<_>>()) } else { ("Hozir oʻqiyapti", now) };
     if list.is_empty() {
         return html! {};
     }
@@ -513,7 +513,7 @@ fn moment(entries: &[lists::Entry]) -> Markup {
     }
 }
 
-/// Jarayon matni: "Boshlash 0 / 13", "Davom etish 5 / 24", "Koʻrildi 12 / 12"
+/// Jarayon matni (boblar): "Boshlash 0 / 13", "Davom etish 5 / 24", "Oʻqilgan 12 / 12"
 fn progress(e: &lists::Entry) -> (String, i64) {
     let total = e.n("episodes");
     let t = total.map_or("?".to_string(), |t| t.to_string());
@@ -521,14 +521,14 @@ fn progress(e: &lists::Entry) -> (String, i64) {
     let done = if e.status.as_deref() == Some("completed") { total.unwrap_or(e.done).max(e.done) } else { e.done };
     let pct = total.filter(|t| *t > 0).map_or(0, |t| (done * 100 / t).clamp(0, 100));
     let label = match e.status.as_deref() {
-        Some("completed") => "Koʻrilgan",
+        Some("completed") => "Oʻqilgan",
         _ if done == 0 => "Boshlash",
         _ => "Davom etish",
     };
     (format!("{label} {done} / {t}"), pct)
 }
 
-/// "Animelar": chapda ro'yxatlar, ko'rinish, tur, janr va tartib; o'ngda nom bo'yicha filtr, tahrirlash va ro'yxat.
+/// "Asarlar": chapda ro'yxatlar, ko'rinish, tur, janr va tartib; o'ngda nom bo'yicha filtr, tahrirlash va ro'yxat.
 /// Filtrlash va tartib — brauzerda (`app.js` `[data-plist]`), holat o'zgarishi — `POST /me/list`.
 fn lists_view(own: bool, entries: &[lists::Entry]) -> Markup {
     let count = |st: &str| entries.iter().filter(|e| e.status.as_deref() == Some(st)).count();
@@ -579,7 +579,7 @@ fn lists_view(own: bool, entries: &[lists::Entry]) -> Markup {
                 div.lst-sec {
                     h3.lst-h { "Tartib" }
                     div.lst-radios {
-                        @for (i, (key, name)) in [("upd", "Oʻzgartirilgan"), ("added", "Qoʻshilgan sana"), ("title", "Nomi"), ("score", "Anime bahosi"), ("watched", "Koʻrilgan sana"), ("year", "Chiqqan yili")].iter().enumerate() {
+                        @for (i, (key, name)) in [("upd", "Oʻzgartirilgan"), ("added", "Qoʻshilgan sana"), ("title", "Nomi"), ("score", "Asar bahosi"), ("watched", "Oʻqilgan sana"), ("year", "Chiqqan yili")].iter().enumerate() {
                             label.lst-radio { input type="radio" name="pl-sort" value=(key) checked[i == 0] data-pl-sort; span { (name) } }
                         }
                     }
@@ -631,7 +631,7 @@ fn lists_view(own: bool, entries: &[lists::Entry]) -> Markup {
                             div.lst-date { small { "Qoʻshilgan" } time.mono datetime=(e.added_at.to_rfc3339()) { (e.added_at.format("%d.%m.%Y")) } }
                             div.lst-tags {
                                 @if e.fav { span.lst-tag title="Sevimli" { (icon("heart", "i-4")) } }
-                                @if e.rewatches > 0 { span.lst-tag title="Qayta koʻrishlar soni" { (icon("replay", "i-4")) b.mono { (e.rewatches) } } }
+                                @if e.rewatches > 0 { span.lst-tag title="Qayta oʻqishlar soni" { (icon("replay", "i-4")) b.mono { (e.rewatches) } } }
                             }
                             @if own {
                                 div.ls-pick.lst-act data-list=(e.title_id) data-st=(st) {
@@ -651,9 +651,9 @@ fn lists_view(own: bool, entries: &[lists::Entry]) -> Markup {
                         }
                     }
                 }
-                p.lst-none data-pl-none hidden { "Bu roʻyxatda hozircha anime yoʻq" }
+                p.lst-none data-pl-none hidden { "Bu roʻyxatda hozircha asar yoʻq" }
                 @if entries.is_empty() {
-                    (super::ui::empty_state("bookmark", "Roʻyxatlar boʻsh", "Anime sahifasidagi «Roʻyxatga» tugmasi bilan qoʻshing: koʻryapman, rejada, koʻrildi va boshqalar."))
+                    (super::ui::empty_state("bookmark", "Roʻyxatlar boʻsh", "Asar sahifasidagi «Roʻyxatga» tugmasi bilan qoʻshing: oʻqiyapman, rejada, oʻqilgan va boshqalar."))
                 }
             }
         }
@@ -665,8 +665,8 @@ fn favorites_view(s: &Service) -> Markup {
     html! {
         div.prf-favs {
             section.prf-sec {
-                div.prf-sec-h { h2 { "Animelar" } span.mono { (favs.len()) } button.prf-more type="button" data-more hidden { span { "Barchasi" } (icon("chevron-down", "i-4")) } }
-                @if favs.is_empty() { p.prf-empty { "Hali sevimli anime yoʻq — anime sahifasidagi yurakcha bilan qoʻshing." } }
+                div.prf-sec-h { h2 { "Asarlar" } span.mono { (favs.len()) } button.prf-more type="button" data-more hidden { span { "Barchasi" } (icon("chevron-down", "i-4")) } }
+                @if favs.is_empty() { p.prf-empty { "Hali sevimli asar yoʻq — asar sahifasidagi yurakcha bilan qoʻshing." } }
                 @else {
                     div.prf-posters.is-row data-more-box {
                         @for e in &favs {
@@ -709,7 +709,7 @@ fn favorites_view(s: &Service) -> Markup {
 fn comments_view(list: &[(lists::MyComment, String, String)]) -> Markup {
     html! {
         @if list.is_empty() {
-            (super::ui::empty_state("comment", "Hali izoh yoʻq", "Anime, yangilik va studiyalar ostidagi izohlar shu yerda chiqadi."))
+            (super::ui::empty_state("comment", "Hali izoh yoʻq", "Asarlar, boblar va nashriyotlar ostidagi izohlar shu yerda chiqadi."))
         } @else {
             div.prf-cms {
                 @for (c, href, target) in list {
@@ -748,8 +748,8 @@ fn activity_view(s: &Service) -> Markup {
             section.prf-sec {
                 div.prf-act-h {
                     div.prf-act-sum {
-                        div { b { (num(total as u64)) } span { "daqiqa" } }
-                        div { b { (num(eps as u64)) } span { "epizod" } }
+                        div { b { (num(total as u64)) } span { "sahifa" } }
+                        div { b { (num(eps as u64)) } span { "bob" } }
                         div { b { (active) } span { "faol kun" } }
                     }
                     div.lst-seg.prf-range role="group" aria-label="Davr" {
@@ -763,8 +763,8 @@ fn activity_view(s: &Service) -> Markup {
                 }
             }
             section.prf-sec {
-                div.prf-sec-h { h2 { "Tomosha tarixi" } }
-                @if s.history.is_empty() { p.prf-empty { "Hali hech narsa koʻrilmagan. Epizod koʻrsangiz, shu yerdan qolgan joyidan davom ettirasiz." } }
+                div.prf-sec-h { h2 { "Oʻqish tarixi" } }
+                @if s.history.is_empty() { p.prf-empty { "Hali hech narsa oʻqilmagan. Bob oʻqisangiz, shu yerdan qolgan joyidan davom ettirasiz." } }
                 @else {
                     div.prf-hist {
                         @for h in &s.history {
@@ -822,7 +822,7 @@ mod tests {
         for s in [
             "Amirkhan", "@amirkhan", "Sakura ustasi", "Anime ishqibozi", "prf-lv-n\">6<", "GOLD II", "HONOR 5", "Kawaii Pass",
             "Critic", "r-legend", "width:80%", "width:85%", "data-pf-banner", "12-noyabr, 2025", "https://id.kawaii.uz/u/amirkhan",
-            "Hozir koʻryapti", "Davom etish 188 / 220", "Oxirgisi: 35-epizod", "data-list=\"5\"", "Jangari", "Ulashish",
+            "Hozir oʻqiyapti", "Davom etish 188 / 220", "Oxirgisi: 35-epizod", "data-list=\"5\"", "Jangari", "Ulashish",
         ] {
             assert!(html.contains(s), "yo'q: {s}");
         }
@@ -851,7 +851,7 @@ mod tests {
         let svc = Service { entries: vec![entry(Some("completed"), false, 220)], ..Default::default() };
         let html = page(&Profile::from_claims(&c), false, &svc).into_string();
         assert!(html.contains("@x") && html.contains("prf-lv-n\">2<") && !html.contains("is-pass"));
-        assert!(html.contains("prf-bg-empty") && html.contains("Koʻrilgan 220 / 220"));
+        assert!(html.contains("prf-bg-empty") && html.contains("Oʻqilgan 220 / 220"));
         // Boshqaning profili: tahrirlash yo'q
         assert!(!html.contains("data-pl-edit") && !html.contains("data-list="));
     }
@@ -881,7 +881,7 @@ pub async fn public(axum::extract::Path(username): axum::extract::Path<String>, 
     let title = format!("{name} — Kawaii");
     let path = format!("/u/{}", p.account.username);
     layout::page(
-        Meta { title: &title, description: "Kawaii foydalanuvchisi profili: anime roʻyxatlari, sevimlilari va izohlari.", path: &path, crumbs: vec![Crumb::here(name.clone())] },
+        Meta { title: &title, description: "Kawaii foydalanuvchisi profili: manga roʻyxatlari, sevimlilari va izohlari.", path: &path, crumbs: vec![Crumb::here(name.clone())] },
         page(&p, false, &svc),
     )
 }

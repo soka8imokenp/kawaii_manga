@@ -393,13 +393,13 @@ pub fn history(list: &[social::Progress]) -> Markup {
                     @let href = { let h = s("href"); if h.starts_with('/') { h } else { anime_href(p.title_id) } };
                     a.pb href=(href) {
                         span.pb-row {
-                            span.pb-thumb { @let im = s("img"); @if !im.is_empty() { (img(&im, "", 160, 112, false)) } (icon("play", "i-5 pb-play")) }
+                            span.pb-thumb { @let im = s("img"); @if !im.is_empty() { (img(&im, "", 160, 112, false)) } (icon("book", "i-5 pb-play")) }
                             span.pb-text {
                                 span.pb-title { (s("anime")) }
                                 span.pb-ep { span.t-p { (s("title")) } }
                             }
                         }
-                        span.bar role="progressbar" aria-label="Koʻrilgan qismi" aria-valuenow=(pct.round() as u32) aria-valuemin="0" aria-valuemax="100" {
+                        span.bar role="progressbar" aria-label="Oʻqilgan qismi" aria-valuenow=(pct.round() as u32) aria-valuemin="0" aria-valuemax="100" {
                             i style={ "width:" (format!("{pct:.1}")) "%" } {}
                         }
                     }
