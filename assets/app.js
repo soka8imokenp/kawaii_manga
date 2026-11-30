@@ -2219,8 +2219,11 @@ li.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
 
 
 // ── O'quvchi (`views::reader`) ───────────────────────────────────────────────
-// Sozlamalar (rejim, yo'nalish, kenglik, fon, shrift…) — `kr-reader` (hamma asar uchun bitta), qayerda qolgani —
-// `kr-pos:{asar}:{bob}`, o'qilgan boblar — `kr-read:{asar}` (bob oxiriga yetganda). Panellar o'qishda yashirinadi.
+// Sozlamalar (rejim, mavzu, zona, sig'dirish, kattalashtirish, kenglik, yorqinlik, tezkor tugmalar…) — `kr-reader`
+// (hamma asar uchun bitta); qayerda qolgani — `kr-pos:{asar}:{bob}`, o'qilgan boblar — `kr-read:{asar}`, oxirgi
+// o'qilgan bob — `kr-last:{asar}`. Rahmat, baho, eslatmalar, shikoyat — `/reader/*` (Kawaii ID bilan).
+var RD_KEYS = { prev: "ArrowLeft", next: "ArrowRight", prevCh: "[", nextCh: "]", toc: "m", full: "f" };
+var keyName = function (k) { return ({ ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", " ": "Space" })[k] || (k.length === 1 ? k.toUpperCase() : k); };
 function initReader() {
 var rd = document.querySelector("[data-reader]");
 var lsGet = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
@@ -2235,95 +2238,115 @@ var last = lsGet("kr-last:" + a.dataset.readStart, null);
 if (last) { a.href = a.href.replace(/\/read\/[^/?#]+$/, "/read/" + last); var t = a.querySelector("span"); if (t) t.textContent = "Davom ettirish · " + last + "-bob"; }
 });
 if (!rd) return;
-var title = rd.dataset.title, ch = rd.dataset.ch, text = rd.hasAttribute("data-text");
+var title = rd.dataset.title, ch = rd.dataset.ch, chId = rd.dataset.chid, text = rd.hasAttribute("data-text");
 var pages = [].slice.call(rd.querySelectorAll(".rdr-pg")), n = pages.length;
-var st = Object.assign({ mode: rd.dataset.mode, dir: "ltr", pw: 100, gap: "0", bg: "", font: "serif", fs: 19, lh: 18, tw: 700 }, lsGet("kr-reader", {}));
-// Turi bo'yicha standart rejim (manhwa — lenta) foydalanuvchi o'zi tanlamaguncha
-if (!lsGet("kr-reader", {}).mode) st.mode = rd.dataset.mode;
+var saved = lsGet("kr-reader", {});
+var st = Object.assign({ mode: rd.dataset.mode, theme: "dark", paper: "", font: "serif", fs: 19, lh: 18, tw: 700, zone: "image", fit: "width", upscale: "0", pw: 100, br: 100, hidepg: false }, saved);
+st.keys = Object.assign({}, RD_KEYS, saved.keys || {});
+// Turi bo'yicha standart rejim (manhwa — lenta, manga — gorizontal) foydalanuvchi o'zi tanlamaguncha
+if (!saved.mode) st.mode = rd.dataset.mode;
 var setPanel = rd.querySelector(".rdr-set");
+var dark = matchMedia("(prefers-color-scheme: dark)");
 var apply = function () {
-rd.dataset.mode = text ? "scroll" : st.mode;
-if (st.bg) rd.dataset.bg = st.bg; else delete rd.dataset.bg;
-rd.dataset.gap = st.gap; rd.dataset.font = st.font;
-rd.style.setProperty("--pw", st.pw); rd.style.setProperty("--fs", st.fs + "px"); rd.style.setProperty("--lh", st.lh / 10); rd.style.setProperty("--tw", st.tw + "px");
+rd.dataset.mode = text ? "vertical" : st.mode;
+rd.dataset.theme = st.theme === "system" ? (dark.matches ? "dark" : "light") : st.theme;
+["paper", "font", "fit", "upscale"].forEach(function (k) { if (st[k]) rd.dataset[k] = st[k]; else delete rd.dataset[k]; });
+rd.dataset.hidepg = st.hidepg ? "1" : "0";
+rd.style.setProperty("--pw", st.pw); rd.style.setProperty("--br", st.br / 100);
+rd.style.setProperty("--fs", st.fs + "px"); rd.style.setProperty("--lh", st.lh / 10); rd.style.setProperty("--tw", st.tw + "px");
 if (setPanel) setPanel.dataset.mode = st.mode;
 rd.querySelectorAll("[data-rdr-set]").forEach(function (g) {
-g.querySelectorAll("[data-v]").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.v === String(st[g.dataset.rdrSet] || (g.dataset.rdrSet === "bg" ? "dark" : "")))); });
+g.querySelectorAll("[data-v]").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.v === String(st[g.dataset.rdrSet]))); });
 });
-rd.querySelectorAll("[data-rdr-range]").forEach(function (r) { r.value = st[r.dataset.rdrRange]; });
+rd.querySelectorAll("[data-rdr-range]").forEach(function (r) {
+r.value = st[r.dataset.rdrRange];
+var v = rd.querySelector('[data-rdr-val="' + r.dataset.rdrRange + '"]');
+if (v) v.textContent = /^(pw|br)$/.test(r.dataset.rdrRange) ? st[r.dataset.rdrRange] + "%" : r.dataset.rdrRange === "lh" ? (st.lh / 10).toFixed(1) : st[r.dataset.rdrRange] + (r.dataset.rdrRange === "fs" ? "px" : "");
+});
+rd.querySelectorAll("[data-rdr-check]").forEach(function (c) { c.checked = !!st[c.dataset.rdrCheck]; });
+rd.querySelectorAll("[data-rdr-key]").forEach(function (b) { if (!b.classList.contains("is-wait")) b.textContent = keyName(st.keys[b.dataset.rdrKey]); });
 };
 var save = function () { lsSet("kr-reader", st); };
 apply();
+dark.addEventListener("change", apply);
 // Sahifa ko'rsatkichi
 var cur = 0;
-var pgEls = rd.querySelectorAll("[data-rdr-pg]"), seek = rd.querySelector("[data-rdr-seek]"), bar = rd.querySelector("[data-rdr-bar]"), pct = rd.querySelector("[data-rdr-pct]");
+var pgEls = rd.querySelectorAll("[data-rdr-pg]"), bar = rd.querySelector("[data-rdr-bar]"), pct = rd.querySelector("[data-rdr-pct]");
 var posKey = "kr-pos:" + title + ":" + ch;
 var markRead = function () {
 var read = lsGet("kr-read:" + title, []);
 if (read.indexOf(ch) < 0) { read.push(ch); lsSet("kr-read:" + title, read.slice(-2000)); }
-var a = rd.querySelector('.rdr-ch[data-ch="' + ch + '"]'); if (a) a.classList.add("is-read");
+rd.querySelectorAll('.rdr-ch[data-ch="' + ch + '"]').forEach(function (a) { a.classList.add("is-read"); });
 };
 var show = function (i) {
 cur = Math.max(0, Math.min(n - 1, i));
 pgEls.forEach(function (e) { e.textContent = cur + 1; });
-if (seek) seek.value = cur + 1;
 if (bar && n) bar.style.width = ((cur + 1) / n * 100) + "%";
 lsSet(posKey, cur);
 };
 lsSet("kr-last:" + title, ch);
-// Lenta: qaysi sahifa ko'rinib turgani (ekran o'rtasidagi) va aylantirish ulushi
+var paged = function () { return !text && st.mode === "paged"; };
+// Vertikal/lenta: qaysi sahifa ko'rinib turgani (ekran o'rtasidagi) va aylantirish ulushi
 var onScroll = function () {
 var h = document.documentElement, max = h.scrollHeight - innerHeight, p = max > 0 ? scrollY / max : 1;
 if (text || !n) { if (bar) bar.style.width = (p * 100) + "%"; if (pct) pct.textContent = Math.round(p * 100); }
 if (p > 0.97) markRead();
-if (st.mode === "scroll" && n) {
+if (!paged() && n) {
 var mid = innerHeight / 2, i = cur;
 for (var k = 0; k < n; k++) { var r = pages[k].getBoundingClientRect(); if (r.top <= mid && r.bottom >= mid) { i = k; break; } }
 if (i !== cur) show(i);
 }
 };
-// Panellar: pastga aylantirilsa yashirinadi, tepaga — chiqadi
+// Panel: pastga aylantirilsa yashirinadi, tepaga — chiqadi
 var lastY = scrollY;
 addEventListener("scroll", function () {
 var y = scrollY;
-if (Math.abs(y - lastY) > 8 && !rd.querySelector(".rdr-sheet:not([hidden])")) { rd.classList.toggle("ui-off", y > lastY && y > 120); lastY = y; }
+if (Math.abs(y - lastY) > 8 && !openKey) { rd.classList.toggle("ui-off", y > lastY && y > 120); lastY = y; }
 onScroll();
 }, { passive: true });
-// Sahifalab: oldinga/orqaga (o'ngdan chapga yo'nalishda zonalar teskari); oxirgisidan keyin — bob oxiri
+var chapLink = function (dir) { return rd.querySelector('.rdr-c [data-rdr-chap="' + dir + '"]'); };
+// Gorizontal: oldinga/orqaga; boshida orqaga — oldingi bob, oxirgisidan keyin — bob oxiri (keyin — keyingi bob)
 var go = function (d) {
-if (st.mode !== "paged" || !n) return;
-if (rd.classList.contains("at-end")) { if (d < 0) { rd.classList.remove("at-end"); scrollTo(0, 0); } return; }
+if (!paged() || !n) return;
+if (rd.classList.contains("at-end")) {
+if (d < 0) { rd.classList.remove("at-end"); scrollTo(0, 0); }
+else { var nx = chapLink("next"); if (nx) nx.click(); }
+return;
+}
+if (cur + d < 0) { var pv = chapLink("prev"); if (pv) pv.click(); return; }
 if (cur + d >= n) { rd.classList.add("at-end"); markRead(); rd.querySelector(".rdr-end").scrollIntoView(); return; }
-pages[cur].classList.remove("is-on"); show(cur + d); pages[cur].classList.add("is-on");
-// Keyingi ikki sahifa oldindan yuklanadi
+pages[cur].classList.remove("is-on"); show(cur + d); pages[cur].classList.add("is-on"); scrollTo(0, 0);
 [1, 2].forEach(function (k) { var im = pages[cur + k] && pages[cur + k].querySelector("img"); if (im) im.loading = "eager"; });
 };
-rd.querySelectorAll("[data-rdr-zone]").forEach(function (z) {
-z.addEventListener("click", function () { var d = +z.dataset.rdrZone; go(st.dir === "rtl" ? -d : d); rd.classList.add("ui-off"); });
-});
-// O'rtaga bosish — panellarni ko'rsatish/yashirish
+// Bosish: gorizontalda chap yarmi — orqaga, o'ng yarmi — oldinga (zona: rasm yoki butun ekran); boshqa joy — panel
 rd.querySelector("[data-rdr-stage]").addEventListener("click", function (e) {
-if (e.target.closest("a, button, input")) return;
+if (e.target.closest("a, button, input, textarea")) return;
+if (paged()) {
+var img = pages[cur] && pages[cur].querySelector("img");
+var box = st.zone === "screen" || !img ? { left: 0, right: innerWidth, top: 0, bottom: innerHeight } : img.getBoundingClientRect();
+if (e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom) {
+var mid = (box.left + box.right) / 2;
+go(e.clientX < mid ? -1 : 1); rd.classList.add("ui-off"); return;
+}
+}
 rd.classList.toggle("ui-off");
 });
-if (seek) seek.addEventListener("input", function () {
-var i = seek.value - 1;
-if (st.mode === "paged") { rd.classList.remove("at-end"); pages[cur].classList.remove("is-on"); show(i); pages[cur].classList.add("is-on"); }
-else { pages[i].scrollIntoView(); show(i); }
-});
-// Rejim almashganda — o'sha sahifada qoladi
 var setMode = function () {
 pages.forEach(function (p, i) { p.classList.toggle("is-on", i === cur); });
 rd.classList.remove("at-end");
-if (st.mode === "scroll" && pages[cur]) pages[cur].scrollIntoView(); else scrollTo(0, 0);
+if (!paged() && pages[cur]) pages[cur].scrollIntoView(); else scrollTo(0, 0);
 };
 // Oynalar
-var scrim = rd.querySelector(".rdr-scrim");
+var scrim = rd.querySelector(".rdr-scrim"), openKey = null;
 var openSheet = function (key) {
+openKey = key;
 rd.querySelectorAll("[data-rdr-sheet]").forEach(function (s) { s.hidden = s.dataset.rdrSheet !== key; });
 scrim.hidden = !key; rd.classList.remove("ui-off");
-if (key === "toc") { var on = rd.querySelector(".rdr-ch.is-on"); if (on) on.scrollIntoView({ block: "center" }); }
+if (key === "toc") here();
+if (key === "notes") fillNotes();
 };
+var here = function () { var on = rd.querySelector(".rdr-ch.is-on"); if (on && !on.hidden) on.scrollIntoView({ block: "center" }); };
+var waitKey = null;
 rd.addEventListener("click", function (e) {
 var o = e.target.closest("[data-rdr-open]"); if (o) { e.preventDefault(); return openSheet(o.dataset.rdrOpen); }
 if (e.target.closest("[data-rdr-close]")) return openSheet(null);
@@ -2331,37 +2354,102 @@ var b = e.target.closest("[data-rdr-set] [data-v]");
 if (b) {
 var key = b.closest("[data-rdr-set]").dataset.rdrSet; st[key] = b.dataset.v; save(); apply();
 if (key === "mode") setMode();
+return;
 }
+var tm = e.target.closest("[data-rdr-team]");
+if (tm) {
+rd.querySelectorAll("[data-rdr-team]").forEach(function (x) { x.setAttribute("aria-selected", String(x === tm)); });
+rd.querySelectorAll(".rdr-ch").forEach(function (a) { a.hidden = a.dataset.team !== tm.dataset.rdrTeam; });
+return;
+}
+if (e.target.closest("[data-rdr-sort]")) { var l = rd.querySelector("[data-rdr-toc]"); [].slice.call(l.children).reverse().forEach(function (c) { l.append(c); }); return; }
+if (e.target.closest("[data-rdr-here]")) return here();
+var kb = e.target.closest("[data-rdr-key]");
+if (kb) { if (waitKey) waitKey.classList.remove("is-wait"); waitKey = kb; kb.classList.add("is-wait"); kb.textContent = "Tugmani bosing…"; return; }
+if (e.target.closest("[data-rdr-keys-reset]")) { st.keys = Object.assign({}, RD_KEYS); save(); apply(); return; }
 });
 rd.querySelectorAll("[data-rdr-range]").forEach(function (r) { r.addEventListener("input", function () { st[r.dataset.rdrRange] = +r.value; save(); apply(); }); });
-// Mundarija: qidiruv va o'qilganlar
+rd.querySelectorAll("[data-rdr-check]").forEach(function (c) { c.addEventListener("change", function () { st[c.dataset.rdrCheck] = c.checked; save(); apply(); }); });
+// Mundarija: qidiruv
 var find = rd.querySelector("[data-rdr-find]");
+var team = rd.querySelector('[data-rdr-team][aria-selected="true"]');
 if (find) find.addEventListener("input", function () {
-var v = find.value.trim().toLowerCase();
-rd.querySelectorAll(".rdr-ch").forEach(function (a) { a.hidden = !!v && a.textContent.toLowerCase().indexOf(v) < 0; });
-rd.querySelectorAll(".rdr-vol").forEach(function (g) { g.hidden = !g.querySelector(".rdr-ch:not([hidden])"); });
+var v = find.value.trim().toLowerCase(), t = rd.querySelector('[data-rdr-team][aria-selected="true"]');
+rd.querySelectorAll(".rdr-ch").forEach(function (a) { a.hidden = (t && a.dataset.team !== t.dataset.rdrTeam) || (!!v && a.textContent.toLowerCase().indexOf(v) < 0); });
 });
 var readList = lsGet("kr-read:" + title, []);
 rd.querySelectorAll(".rdr-ch").forEach(function (a) { a.classList.toggle("is-read", readList.indexOf(a.dataset.ch) >= 0); });
-// Klaviatura
+// Klaviatura (tugmalar sozlamalarda o'zgartiriladi)
 document.addEventListener("keydown", function (e) {
+if (waitKey) {
+e.preventDefault();
+if (e.key !== "Escape") { st.keys[waitKey.dataset.rdrKey] = e.key; save(); }
+waitKey.classList.remove("is-wait"); waitKey = null; apply(); return;
+}
 if (e.target.closest && e.target.closest("input, textarea, [contenteditable]")) return;
+var k = e.key.length === 1 ? e.key.toLowerCase() : e.key, K = st.keys;
+var is = function (name) { var v = K[name]; return v && (v.length === 1 ? v.toLowerCase() : v) === k; };
 if (e.key === "Escape") return openSheet(null);
-if (e.key === "m" || e.key === "M") return openSheet(rd.querySelector('[data-rdr-sheet="toc"]').hidden ? "toc" : null);
-if (e.key === "f" || e.key === "F") { if (document.fullscreenElement) document.exitFullscreen(); else if (rd.requestFullscreen) rd.requestFullscreen().catch(function () {}); return; }
-if (st.mode !== "paged") return;
-var d = e.key === "ArrowRight" || e.key === " " ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-if (!d) return;
-e.preventDefault(); go(st.dir === "rtl" && e.key !== " " ? -d : d);
+if (is("toc")) return openSheet(openKey === "toc" ? null : "toc");
+if (is("full")) { if (document.fullscreenElement) document.exitFullscreen(); else if (rd.requestFullscreen) rd.requestFullscreen().catch(function () {}); return; }
+if (is("prevCh") || is("nextCh")) { var l = chapLink(is("prevCh") ? "prev" : "next"); if (l) l.click(); return; }
+var d = is("next") ? 1 : is("prev") ? -1 : 0;
+if (!d || openKey) return;
+e.preventDefault();
+if (paged()) go(d); else scrollBy({ top: d * innerHeight * 0.8, behavior: "smooth" });
 });
 // Qayerda qolgani (shu bob)
-var saved = lsGet(posKey, 0);
-if (n && saved > 0 && saved < n) {
-if (st.mode === "paged") { pages[0].classList.remove("is-on"); show(saved); pages[cur].classList.add("is-on"); }
-else { var im = pages[saved].querySelector("img"); var jump = function () { pages[saved].scrollIntoView(); show(saved); }; if (im.complete) jump(); else setTimeout(jump, 300); }
+var savedPos = lsGet(posKey, 0);
+if (n && savedPos > 0 && savedPos < n) {
+if (paged()) show(savedPos);
+else { var im = pages[savedPos].querySelector("img"); var jump = function () { pages[savedPos].scrollIntoView(); show(savedPos); }; if (im.complete) jump(); else setTimeout(jump, 300); }
 } else show(0);
-if (st.mode === "paged") pages.forEach(function (p, i) { p.classList.toggle("is-on", i === cur); });
+if (paged()) pages.forEach(function (p, i) { p.classList.toggle("is-on", i === cur); });
 onScroll();
+
+// ── Bob oxiri: rahmat va baho; eslatmalar; shikoyat (Kawaii ID bilan) ──
+var ex = null;
+var thx = rd.querySelector("[data-rdr-thanks]"), thxN = rd.querySelector("[data-rdr-thanks-n]");
+var rateSum = rd.querySelector("[data-rdr-rate-sum]");
+var showEx = function (r) {
+if (!r || !r.extras) return;
+ex = r.extras;
+thx.setAttribute("aria-pressed", String(!!ex.thanked)); thxN.textContent = ex.thanks;
+rateSum.textContent = ex.votes ? ex.rating.toFixed(1) + " · " + ex.votes + " ta baho" : "Hali baho yoʻq";
+rd.querySelectorAll("[data-rdr-rate]").forEach(function (b) { var on = ex.mine && +b.dataset.rdrRate <= ex.mine; b.classList.toggle("on", !!on); b.setAttribute("aria-checked", String(ex.mine === +b.dataset.rdrRate)); });
+};
+fetch("/reader/state?ch=" + chId, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(showEx).catch(function () {});
+thx.addEventListener("click", function () { post("/reader/thanks", { ch: chId, on: thx.getAttribute("aria-pressed") === "true" ? 0 : 1 }).then(showEx).catch(function () {}); });
+rd.querySelectorAll("[data-rdr-rate]").forEach(function (b) { b.addEventListener("click", function () { post("/reader/rate", { ch: chId, score: b.dataset.rdrRate }).then(showEx).catch(function () {}); }); });
+// Eslatmalar: oynada ro'yxat (sahifa raqami + matn), "Yana eslatma", saqlash — hammasi birga
+var nf = rd.querySelector("[data-rdr-notes]"), nl = nf.querySelector("[data-rdr-notes-list]"), tpl = nf.querySelector("[data-rdr-note-tpl]");
+var addNote = function (page, body) {
+var el = tpl.content.firstElementChild.cloneNode(true);
+el.querySelector('[name="page"]').value = page; var ta = el.querySelector("textarea"); ta.value = body || "";
+var cnt = el.querySelector(".rdr-note-n"); var upd = function () { cnt.textContent = ta.value.length + " / 200"; }; ta.addEventListener("input", upd); upd();
+nl.append(el); return el;
+};
+var fillNotes = function () {
+nl.innerHTML = "";
+var list = ex && ex.notes || [];
+if (list.length) list.forEach(function (x) { addNote(x.page, x.body); }); else addNote(cur + 1, "");
+};
+var msg = function (form, t, bad) { var m = form.querySelector("[data-rdr-msg]"); m.textContent = t; m.classList.toggle("is-err", !!bad); };
+nf.addEventListener("click", function (e) {
+if (e.target.closest("[data-rdr-note-add]")) { addNote(cur + 1, "").querySelector("textarea").focus(); }
+var rm = e.target.closest("[data-rdr-note-rm]"); if (rm) rm.closest(".rdr-note").remove();
+});
+nf.addEventListener("submit", function (e) {
+e.preventDefault();
+var notes = [].map.call(nl.querySelectorAll(".rdr-note"), function (x) { return { page: +x.querySelector('[name="page"]').value, body: x.querySelector("textarea").value.trim() }; }).filter(function (x) { return x.body; });
+post("/reader/notes", { ch: chId, notes: JSON.stringify(notes) }).then(function (r) { showEx(r); msg(nf, "Saqlandi"); }).catch(function (er) { msg(nf, er.message, true); });
+});
+var rf = rd.querySelector("[data-rdr-report]");
+rf.addEventListener("submit", function (e) {
+e.preventDefault();
+var fd = new FormData(rf);
+post("/reader/report", { ch: chId, reason: fd.get("reason"), body: fd.get("body") }).then(function () { msg(rf, "Rahmat — shikoyat moderatorlarga yuborildi"); rf.reset(); }).catch(function (er) { msg(rf, er.message, true); });
+});
 }
 
 function initPage() {

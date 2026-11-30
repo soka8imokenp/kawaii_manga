@@ -11,10 +11,10 @@ use crate::api::Card;
 
 /// (holat, nomi) — ro'yxatlar tartibi shu
 pub const STATUSES: [(&str, &str); 6] = [
-    ("watching", "Koʻryapman"),
+    ("watching", "Oʻqiyapman"),
     ("planned", "Rejada"),
-    ("completed", "Koʻrilgan"),
-    ("rewatching", "Qayta koʻryapman"),
+    ("completed", "Oʻqilgan"),
+    ("rewatching", "Qayta oʻqiyapman"),
     ("on_hold", "Kechiktirilgan"),
     ("dropped", "Tashlab qoʻyilgan"),
 ];

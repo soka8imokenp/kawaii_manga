@@ -104,6 +104,11 @@ fn app_with(guard: guard::Guard) -> Router {
         .route("/manga/{key}", get(views::anime::handler))
         .route("/manga/{key}/episode/{num}", get(views::episode::handler))
         .route("/manga/{key}/read/{num}", get(views::reader::handler))
+        .route("/reader/state", get(views::reader::state))
+        .route("/reader/thanks", post(views::reader::thanks))
+        .route("/reader/rate", post(views::reader::rate))
+        .route("/reader/notes", post(views::reader::save_notes))
+        .route("/reader/report", post(views::reader::report_post))
         // Foydalanuvchiga xos (keshlanmaydi): pleyer, profil
         .route("/play/me", get(views::account::me))
         .route("/play/stats", get(views::account::stats))
