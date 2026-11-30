@@ -1,0 +1,36 @@
+[Unit]
+Description=Kawaii Manga (manga.kawaii.uz)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kawaii-manga
+Group=kawaii-manga
+WorkingDirectory=/opt/kawaii-manga/current
+Environment=KAWAII_MANGA_ENV_FILE=/etc/kawaii-manga/env
+ExecStart=/opt/kawaii-manga/current/bin/kawaii-manga
+Restart=always
+RestartSec=2
+TimeoutStopSec=20
+MemoryHigh=150M
+MemoryMax=250M
+TasksMax=64
+
+# Xavfsizlik
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/kawaii-manga
+
+[Install]
+WantedBy=multi-user.target

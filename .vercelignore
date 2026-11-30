@@ -1,0 +1,8 @@
+# Vercel CLI yuklamasin: build fayllari, mahalliy sozlamalar (.env — sinov uchun kirish) va yordamchi papkalar
+/target
+/target-alt
+.env
+.env.*
+!.env.example
+*.log
+.claude/
