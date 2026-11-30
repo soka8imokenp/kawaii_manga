@@ -296,19 +296,22 @@ pub struct Community {
     pub rating: social::Rating,
     /// Forumdagi shu animega biriktirilgan mavzular (so'nggi faollik bo'yicha)
     pub forum: Vec<crate::forum::Topic>,
+    /// Tarjima qilingan boblar (raqam bo'yicha)
+    pub chapters: Vec<crate::chapters::ChapterLite>,
 }
 
 impl Community {
     pub async fn load(id: i64) -> Self {
         let Some(db) = crate::db::get() else { return Self::default() };
         // Izoh va sharhlar ro'yxati sahifa bilan kelmaydi — tab ochilganda yuklanadi (`app.js` `[data-lazy]`)
-        let (comments_total, reviews_total, rating, forum) = tokio::join!(
+        let (comments_total, reviews_total, rating, forum, chapters) = tokio::join!(
             social::comments_total(db, id, None),
             social::reviews_total(db, id),
             social::rating(db, id),
-            crate::forum::topics_for_title(db, id, 10)
+            crate::forum::topics_for_title(db, id, 10),
+            crate::chapters::list(db, id)
         );
-        Self { comments_total, reviews_total, rating, forum }
+        Self { comments_total, reviews_total, rating, forum, chapters }
     }
 }
 
@@ -345,7 +348,7 @@ pub fn render(b: &Bundle, cm: &Community) -> String {
                     aside.an-side { (info(b)) }
                 }
             }
-            div.an-view data-view="chapters" role="tabpanel" aria-label="Boblar" hidden { (chapters(t)) }
+            div.an-view data-view="chapters" role="tabpanel" aria-label="Boblar" hidden { (chapters(t, &cm.chapters)) }
             @if has.episodes { div.an-view data-view="episodes" role="tabpanel" aria-label="Epizodlar" hidden { (episodes(b)) } }
             @if has.trailer { div.an-view data-view="trailers" role="tabpanel" aria-label="Treylerlar" hidden { (trailers(b)) } }
             @if has.characters { div.an-view data-view="characters" role="tabpanel" aria-label="Personajlar" hidden { (characters(b)) } }
@@ -561,7 +564,12 @@ fn hero(b: &Bundle, cm: &Community) -> Markup {
                     }
                     div.an-actions {
                         // O'quvchi hali yo'q: "Boblar" tabi nima bo'lishini aytadi
-                        a.btn-watch href="#chapters" data-view-go="chapters" { (icon("book", "i-5")) span { "Oʻqishni boshlash" } }
+                        @if let Some(c) = cm.chapters.first() {
+                            // Qayerda qolgani brauzerda saqlangan bo'lsa — `app.js` havolani "Davom ettirish"ga almashtiradi
+                            a.btn-watch href=(super::reader::href(t.id, c.number)) data-read-start=(t.id) { (icon("book", "i-5")) span { "Oʻqishni boshlash" } }
+                        } @else {
+                            a.btn-watch href="#chapters" data-view-go="chapters" { (icon("book", "i-5")) span { "Oʻqishni boshlash" } }
+                        }
                         @if let Some(an) = b.relations.data.iter().filter(|r| r.title.kind == "anime").min_by_key(|r| (r.title.format.as_deref() != Some("TV"), r.title.year.unwrap_or(9999))) {
                             a.btn-ghost href=(layout::anime_href(an.title.id)) data-no-spa title={ "Anime: " (an.title.title) } { (icon("play-outline", "i-5")) span { "Animesi" } }
                         }
@@ -590,17 +598,37 @@ fn hero(b: &Bundle, cm: &Community) -> Markup {
     }
 }
 
-/// Boblar: o'quvchi va tarjimalar hali yo'q — hajmi va nima bo'lishi.
-fn chapters(t: &Title) -> Markup {
+/// Boblar: tarjima qilinganlari (yangilari tepada) — o'quvchiga; hali yo'q bo'lsa — nima bo'lishi.
+fn chapters(t: &Title, list: &[crate::chapters::ChapterLite]) -> Markup {
     let kind = Kind::of(t);
     html! {
         section.sec #chapters aria-labelledby="h-chap" {
-            (head("h-chap", "Boblar", "Oʻzbekcha tarjimalar", t.chapters.map(u64::from)))
-            (super::ui::empty_state("book", "Tarjimalar tez orada", &match (t.chapters, kind.is_text()) {
-                (Some(n), true) => format!("Asl nusxada {n} bob. Ranobe matni qulay oʻquvchida — shrift, fon va qator oraligʻini oʻzingiz tanlaysiz."),
-                (Some(n), false) => format!("Asl nusxada {n} bob. Sahifalar vertikal lenta yoki varaqlab oʻqish rejimida chiqadi."),
-                (None, _) => "Boblar oʻzbek tiliga tarjima qilinib, shu yerda chiqadi.".to_string(),
-            }))
+            (head("h-chap", "Boblar", "Oʻzbekcha tarjimalar", Some(list.len() as u64)))
+            @if list.is_empty() {
+                (super::ui::empty_state("book", "Tarjimalar tez orada", &match (t.chapters, kind.is_text()) {
+                    (Some(n), true) => format!("Asl nusxada {n} bob. Ranobe matni qulay oʻquvchida — shrift, fon va qator oraligʻini oʻzingiz tanlaysiz."),
+                    (Some(n), false) => format!("Asl nusxada {n} bob. Sahifalar vertikal lenta yoki varaqlab oʻqish rejimida chiqadi."),
+                    (None, _) => "Boblar oʻzbek tiliga tarjima qilinib, shu yerda chiqadi.".to_string(),
+                }))
+            } @else {
+                div.chl data-chl=(t.id) {
+                    @for c in list.iter().rev() {
+                        a.chl-row href=(super::reader::href(t.id, c.number)) data-ch=(crate::chapters::label(c.number)) {
+                            span.chl-n.mono { (crate::chapters::label(c.number)) }
+                            span.chl-b {
+                                b { (c.name.as_deref().filter(|s| !s.is_empty()).map_or_else(|| format!("{}-bob", crate::chapters::label(c.number)), str::to_string)) }
+                                small {
+                                    @if let Some(v) = c.volume { (v) "-tom · " }
+                                    @if let Some(tm) = &c.team { (tm) " · " }
+                                    (crate::fmt::ago_dt(c.created_at))
+                                }
+                            }
+                            i.chl-read aria-hidden="true" { (icon("check", "i-4")) }
+                            (icon("chevron-right", "i-4 chl-go"))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -645,7 +673,7 @@ fn orig_lang(t: &Title, v: &str) -> &'static str {
 fn tabbar(h: &Has, b: &Bundle, cm: &Community) -> Markup {
     let tabs: [(bool, &str, &str, Option<u64>); 10] = [
         (true, "overview", "Asosiy", None),
-        (true, "chapters", "Boblar", b.title.chapters.map(u64::from)),
+        (true, "chapters", "Boblar", Some(if cm.chapters.is_empty() { b.title.chapters.map(u64::from).unwrap_or(0) } else { cm.chapters.len() as u64 })),
         (h.episodes, "episodes", "Epizodlar", Some(b.episodes.data.len() as u64)),
         (h.trailer, "trailers", "Treylerlar", Some(clips(b).len() as u64)),
         (h.characters, "characters", "Personajlar", Some(b.characters.total())),

@@ -10,6 +10,7 @@ mod api;
 mod assets;
 mod auth;
 mod cache;
+mod chapters;
 mod community;
 mod config;
 mod data;
@@ -102,6 +103,7 @@ fn app_with(guard: guard::Guard) -> Router {
         .route("/", get(views::home::handler))
         .route("/manga/{key}", get(views::anime::handler))
         .route("/manga/{key}/episode/{num}", get(views::episode::handler))
+        .route("/manga/{key}/read/{num}", get(views::reader::handler))
         // Foydalanuvchiga xos (keshlanmaydi): pleyer, profil
         .route("/play/me", get(views::account::me))
         .route("/play/stats", get(views::account::stats))

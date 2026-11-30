@@ -21,6 +21,7 @@ pub mod profile;
 pub mod posts;
 pub mod pwa;
 pub mod radio;
+pub mod reader;
 pub mod rules;
 pub mod search;
 pub mod studio;

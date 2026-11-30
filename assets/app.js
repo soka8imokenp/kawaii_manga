@@ -2217,6 +2217,153 @@ li.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
 });
 }
 
+
+// ── O'quvchi (`views::reader`) ───────────────────────────────────────────────
+// Sozlamalar (rejim, yo'nalish, kenglik, fon, shrift…) — `kr-reader` (hamma asar uchun bitta), qayerda qolgani —
+// `kr-pos:{asar}:{bob}`, o'qilgan boblar — `kr-read:{asar}` (bob oxiriga yetganda). Panellar o'qishda yashirinadi.
+function initReader() {
+var rd = document.querySelector("[data-reader]");
+var lsGet = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+var lsSet = function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+// Asar sahifasi: o'qilgan boblar belgisi va "Davom ettirish"
+document.querySelectorAll("[data-chl]").forEach(function (box) {
+var read = lsGet("kr-read:" + box.dataset.chl, []);
+box.querySelectorAll("[data-ch]").forEach(function (a) { a.classList.toggle("is-read", read.indexOf(a.dataset.ch) >= 0); });
+});
+document.querySelectorAll("[data-read-start]").forEach(function (a) {
+var last = lsGet("kr-last:" + a.dataset.readStart, null);
+if (last) { a.href = a.href.replace(/\/read\/[^/?#]+$/, "/read/" + last); var t = a.querySelector("span"); if (t) t.textContent = "Davom ettirish · " + last + "-bob"; }
+});
+if (!rd) return;
+var title = rd.dataset.title, ch = rd.dataset.ch, text = rd.hasAttribute("data-text");
+var pages = [].slice.call(rd.querySelectorAll(".rdr-pg")), n = pages.length;
+var st = Object.assign({ mode: rd.dataset.mode, dir: "ltr", pw: 100, gap: "0", bg: "", font: "serif", fs: 19, lh: 18, tw: 700 }, lsGet("kr-reader", {}));
+// Turi bo'yicha standart rejim (manhwa — lenta) foydalanuvchi o'zi tanlamaguncha
+if (!lsGet("kr-reader", {}).mode) st.mode = rd.dataset.mode;
+var setPanel = rd.querySelector(".rdr-set");
+var apply = function () {
+rd.dataset.mode = text ? "scroll" : st.mode;
+if (st.bg) rd.dataset.bg = st.bg; else delete rd.dataset.bg;
+rd.dataset.gap = st.gap; rd.dataset.font = st.font;
+rd.style.setProperty("--pw", st.pw); rd.style.setProperty("--fs", st.fs + "px"); rd.style.setProperty("--lh", st.lh / 10); rd.style.setProperty("--tw", st.tw + "px");
+if (setPanel) setPanel.dataset.mode = st.mode;
+rd.querySelectorAll("[data-rdr-set]").forEach(function (g) {
+g.querySelectorAll("[data-v]").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.v === String(st[g.dataset.rdrSet] || (g.dataset.rdrSet === "bg" ? "dark" : "")))); });
+});
+rd.querySelectorAll("[data-rdr-range]").forEach(function (r) { r.value = st[r.dataset.rdrRange]; });
+};
+var save = function () { lsSet("kr-reader", st); };
+apply();
+// Sahifa ko'rsatkichi
+var cur = 0;
+var pgEls = rd.querySelectorAll("[data-rdr-pg]"), seek = rd.querySelector("[data-rdr-seek]"), bar = rd.querySelector("[data-rdr-bar]"), pct = rd.querySelector("[data-rdr-pct]");
+var posKey = "kr-pos:" + title + ":" + ch;
+var markRead = function () {
+var read = lsGet("kr-read:" + title, []);
+if (read.indexOf(ch) < 0) { read.push(ch); lsSet("kr-read:" + title, read.slice(-2000)); }
+var a = rd.querySelector('.rdr-ch[data-ch="' + ch + '"]'); if (a) a.classList.add("is-read");
+};
+var show = function (i) {
+cur = Math.max(0, Math.min(n - 1, i));
+pgEls.forEach(function (e) { e.textContent = cur + 1; });
+if (seek) seek.value = cur + 1;
+if (bar && n) bar.style.width = ((cur + 1) / n * 100) + "%";
+lsSet(posKey, cur);
+};
+lsSet("kr-last:" + title, ch);
+// Lenta: qaysi sahifa ko'rinib turgani (ekran o'rtasidagi) va aylantirish ulushi
+var onScroll = function () {
+var h = document.documentElement, max = h.scrollHeight - innerHeight, p = max > 0 ? scrollY / max : 1;
+if (text || !n) { if (bar) bar.style.width = (p * 100) + "%"; if (pct) pct.textContent = Math.round(p * 100); }
+if (p > 0.97) markRead();
+if (st.mode === "scroll" && n) {
+var mid = innerHeight / 2, i = cur;
+for (var k = 0; k < n; k++) { var r = pages[k].getBoundingClientRect(); if (r.top <= mid && r.bottom >= mid) { i = k; break; } }
+if (i !== cur) show(i);
+}
+};
+// Panellar: pastga aylantirilsa yashirinadi, tepaga — chiqadi
+var lastY = scrollY;
+addEventListener("scroll", function () {
+var y = scrollY;
+if (Math.abs(y - lastY) > 8 && !rd.querySelector(".rdr-sheet:not([hidden])")) { rd.classList.toggle("ui-off", y > lastY && y > 120); lastY = y; }
+onScroll();
+}, { passive: true });
+// Sahifalab: oldinga/orqaga (o'ngdan chapga yo'nalishda zonalar teskari); oxirgisidan keyin — bob oxiri
+var go = function (d) {
+if (st.mode !== "paged" || !n) return;
+if (rd.classList.contains("at-end")) { if (d < 0) { rd.classList.remove("at-end"); scrollTo(0, 0); } return; }
+if (cur + d >= n) { rd.classList.add("at-end"); markRead(); rd.querySelector(".rdr-end").scrollIntoView(); return; }
+pages[cur].classList.remove("is-on"); show(cur + d); pages[cur].classList.add("is-on");
+// Keyingi ikki sahifa oldindan yuklanadi
+[1, 2].forEach(function (k) { var im = pages[cur + k] && pages[cur + k].querySelector("img"); if (im) im.loading = "eager"; });
+};
+rd.querySelectorAll("[data-rdr-zone]").forEach(function (z) {
+z.addEventListener("click", function () { var d = +z.dataset.rdrZone; go(st.dir === "rtl" ? -d : d); rd.classList.add("ui-off"); });
+});
+// O'rtaga bosish — panellarni ko'rsatish/yashirish
+rd.querySelector("[data-rdr-stage]").addEventListener("click", function (e) {
+if (e.target.closest("a, button, input")) return;
+rd.classList.toggle("ui-off");
+});
+if (seek) seek.addEventListener("input", function () {
+var i = seek.value - 1;
+if (st.mode === "paged") { rd.classList.remove("at-end"); pages[cur].classList.remove("is-on"); show(i); pages[cur].classList.add("is-on"); }
+else { pages[i].scrollIntoView(); show(i); }
+});
+// Rejim almashganda — o'sha sahifada qoladi
+var setMode = function () {
+pages.forEach(function (p, i) { p.classList.toggle("is-on", i === cur); });
+rd.classList.remove("at-end");
+if (st.mode === "scroll" && pages[cur]) pages[cur].scrollIntoView(); else scrollTo(0, 0);
+};
+// Oynalar
+var scrim = rd.querySelector(".rdr-scrim");
+var openSheet = function (key) {
+rd.querySelectorAll("[data-rdr-sheet]").forEach(function (s) { s.hidden = s.dataset.rdrSheet !== key; });
+scrim.hidden = !key; rd.classList.remove("ui-off");
+if (key === "toc") { var on = rd.querySelector(".rdr-ch.is-on"); if (on) on.scrollIntoView({ block: "center" }); }
+};
+rd.addEventListener("click", function (e) {
+var o = e.target.closest("[data-rdr-open]"); if (o) { e.preventDefault(); return openSheet(o.dataset.rdrOpen); }
+if (e.target.closest("[data-rdr-close]")) return openSheet(null);
+var b = e.target.closest("[data-rdr-set] [data-v]");
+if (b) {
+var key = b.closest("[data-rdr-set]").dataset.rdrSet; st[key] = b.dataset.v; save(); apply();
+if (key === "mode") setMode();
+}
+});
+rd.querySelectorAll("[data-rdr-range]").forEach(function (r) { r.addEventListener("input", function () { st[r.dataset.rdrRange] = +r.value; save(); apply(); }); });
+// Mundarija: qidiruv va o'qilganlar
+var find = rd.querySelector("[data-rdr-find]");
+if (find) find.addEventListener("input", function () {
+var v = find.value.trim().toLowerCase();
+rd.querySelectorAll(".rdr-ch").forEach(function (a) { a.hidden = !!v && a.textContent.toLowerCase().indexOf(v) < 0; });
+rd.querySelectorAll(".rdr-vol").forEach(function (g) { g.hidden = !g.querySelector(".rdr-ch:not([hidden])"); });
+});
+var readList = lsGet("kr-read:" + title, []);
+rd.querySelectorAll(".rdr-ch").forEach(function (a) { a.classList.toggle("is-read", readList.indexOf(a.dataset.ch) >= 0); });
+// Klaviatura
+document.addEventListener("keydown", function (e) {
+if (e.target.closest && e.target.closest("input, textarea, [contenteditable]")) return;
+if (e.key === "Escape") return openSheet(null);
+if (e.key === "m" || e.key === "M") return openSheet(rd.querySelector('[data-rdr-sheet="toc"]').hidden ? "toc" : null);
+if (e.key === "f" || e.key === "F") { if (document.fullscreenElement) document.exitFullscreen(); else if (rd.requestFullscreen) rd.requestFullscreen().catch(function () {}); return; }
+if (st.mode !== "paged") return;
+var d = e.key === "ArrowRight" || e.key === " " ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+if (!d) return;
+e.preventDefault(); go(st.dir === "rtl" && e.key !== " " ? -d : d);
+});
+// Qayerda qolgani (shu bob)
+var saved = lsGet(posKey, 0);
+if (n && saved > 0 && saved < n) {
+if (st.mode === "paged") { pages[0].classList.remove("is-on"); show(saved); pages[cur].classList.add("is-on"); }
+else { var im = pages[saved].querySelector("img"); var jump = function () { pages[saved].scrollIntoView(); show(saved); }; if (im.complete) jump(); else setTimeout(jump, 300); }
+} else show(0);
+if (st.mode === "paged") pages.forEach(function (p, i) { p.classList.toggle("is-on", i === cur); });
+onScroll();
+}
+
 function initPage() {
 // Kirish animatsiyalari: bo'lim ekranga kirganda `.in` (bir marta)
 // `.js` shu yerda qo'yiladi: app.js yuklanmasa kontent yashirin qolmaydi
@@ -2235,6 +2382,7 @@ reveals.forEach(function (el) { el.classList.add("in"); });
 }
 
 initForum();
+initReader();
 
 // Tavsiya etilganlar: kompyuterda akkordeon, telefonda suriladigan kartalar. Indikator (pastdagi 1–5) to'lib bo'lganda
 // keyingisi ochiladi; sichqoncha/fokus — tanlaydi va vaqtni to'xtatadi; indikator bosilsa — o'sha anime.
