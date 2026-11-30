@@ -205,6 +205,66 @@ pub async fn exists(db: &PgPool, chapter: i64) -> Option<i64> {
     sqlx::query_scalar("SELECT title_id FROM chapters WHERE id = $1").bind(chapter).fetch_optional(db).await.ok().flatten()
 }
 
+// ── Namuna boblar (baza ulanmagan joyda — masalan Vercel'dagi sinov nusxasi) ─────────────────────────────────
+// O'quvchini ko'rib chiqish uchun: uchta asar — manhwa (lenta), manga (gorizontal) va ranobe (matn). Sahifalar —
+// asarning kawaii-api'dagi posterlari va tom muqovalari, ranobe matni — asl asardan emas, sinov uchun yozilgan.
+
+/// (asar, jamoa, boblar soni)
+const DEMO: [(i64, &str, u32); 3] = [(2647, "Kawaii Scans", 5), (1623, "Mugiwara UZ", 5), (1369, "Ranobe UZ", 3)];
+const DEMO_NAMES: [&str; 5] = ["Eng zaif ovchi", "Ikkinchi imkoniyat", "Tizim", "Qorongʻu zindon", "Yangi kuch"];
+const DEMO_TEXT: [&str; 5] = [
+    "Bu sinov matni — oʻquvchi qanday koʻrinishini tekshirish uchun yozilgan, asl asardan olinmagan.",
+    "Ertalab shahar ustida yengil tuman bor edi. Koʻcha chiroqlari hali oʻchmagan, birinchi avtobus bekatdan sekin jildi.",
+    "U daftarini ochdi va kechagi yozuvlarni qayta oʻqidi. Har bir satr endi boshqacha maʼno berayotgandek tuyuldi.",
+    "— Bugun hammasi oʻzgaradi, — dedi u oʻziga-oʻzi va derazadan tashqariga qaradi.",
+    "Shrift oʻlchami, qator oraligʻi, matn kengligi va fonni sozlamalardan oʻzgartirib koʻring: oʻqish qulayligi shundan boshlanadi.",
+];
+
+fn demo_of(title_id: i64) -> Option<(&'static str, u32)> {
+    DEMO.iter().find(|d| d.0 == title_id).map(|d| (d.1, d.2))
+}
+
+/// Namuna boblar ro'yxati (asar namunalarda bo'lmasa — bo'sh).
+pub fn demo_list(title_id: i64) -> Vec<ChapterLite> {
+    let Some((team, n)) = demo_of(title_id) else { return Vec::new() };
+    (1..=n)
+        .map(|i| ChapterLite {
+            id: -(title_id * 100 + i64::from(i)),
+            number: f64::from(i),
+            volume: Some(if i < 4 { 1 } else { 2 }),
+            name: Some(DEMO_NAMES[(i - 1) as usize].to_string()),
+            team: Some(team.to_string()),
+            pages: 8,
+            created_at: Utc::now() - chrono::Duration::days(i64::from(n - i) + 1),
+        })
+        .collect()
+}
+
+/// Namuna bob: sahifalar — asar rasmlari (har bobda boshqa tartibda), ranobe — sinov matni.
+pub async fn demo_get(title_id: i64, number: f64) -> Option<Chapter> {
+    let c = demo_list(title_id).into_iter().find(|c| c.number == number)?;
+    let text = title_id == 1369;
+    let pages: Vec<Page> = if text {
+        Vec::new()
+    } else {
+        let imgs = crate::api::get().images(title_id).await;
+        let all: Vec<Page> = imgs
+            .data
+            .iter()
+            .filter(|x| x.kind == "poster" || x.kind == "volume_cover")
+            .filter_map(|x| x.max.as_ref().or(x.small.as_ref()))
+            .map(|v| Page { url: v.url.clone(), w: v.width, h: v.height })
+            .collect();
+        if all.is_empty() {
+            return None;
+        }
+        let start = number as usize;
+        (0..8).map(|k| all[(start + k) % all.len()].clone()).collect()
+    };
+    let body = text.then(|| DEMO_TEXT.iter().cycle().take(20).map(|p| format!("<p>{p}</p>")).collect::<String>());
+    Some(Chapter { id: c.id, number: c.number, volume: c.volume, name: c.name, team: c.team, pages, body })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

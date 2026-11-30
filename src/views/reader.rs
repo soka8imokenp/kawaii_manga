@@ -47,7 +47,6 @@ pub async fn handler(Path((key, num)): Path<(String, String)>, Query(q): Query<R
     let (Some(id), Ok(number)) = (anime::parse_id(&key), num.parse::<f64>()) else {
         return layout::not_found();
     };
-    let Some(db) = crate::db::get() else { return layout::not_found() };
     let t = match api::get().title(id).await {
         Ok(t) => t,
         Err(api::Error::NotFound) => return layout::not_found(),
@@ -60,9 +59,19 @@ pub async fn handler(Path((key, num)): Path<(String, String)>, Query(q): Query<R
     if !why.is_empty() && super::gate::access(&headers) != super::gate::Access::Allowed {
         return super::gate::page(&t, &why, &super::gate::access(&headers), &anime::href(id));
     }
-    let (list, ch) = tokio::join!(chapters::list(db, id), chapters::get(db, id, number, q.team.as_deref()));
+    // Baza yo'q (sinov nusxasi) — namuna boblar
+    let (list, ch, total) = match crate::db::get() {
+        Some(db) => {
+            let (list, ch) = tokio::join!(chapters::list(db, id), chapters::get(db, id, number, q.team.as_deref()));
+            let total = match &ch {
+                Some(c) => crate::social::comments_total(db, id, Some(c.id)).await,
+                None => 0,
+            };
+            (list, ch, total)
+        }
+        None => (chapters::demo_list(id), chapters::demo_get(id, number).await, 0),
+    };
     let Some(ch) = ch else { return layout::not_found() };
-    let total = crate::social::comments_total(db, id, Some(ch.id)).await;
     layout::page(
         Meta {
             title: &format!("{} — {}-bob — Kawaii", t.title, label(ch.number)),

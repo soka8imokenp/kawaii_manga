@@ -1356,6 +1356,11 @@ impl Api {
         self.section(format!("/titles/{id}/themes")).await
     }
 
+    /// Asar rasmlari (posterlar, tom muqovalari, bannerlar).
+    pub async fn images(&self, id: i64) -> List<GalleryImage> {
+        self.section(format!("/titles/{id}/images")).await
+    }
+
     pub async fn characters(&self, id: i64, page: u32) -> List<Character> {
         self.section(format!("/titles/{id}/characters?limit={PAGE}&page={page}"))
             .await

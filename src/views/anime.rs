@@ -302,7 +302,7 @@ pub struct Community {
 
 impl Community {
     pub async fn load(id: i64) -> Self {
-        let Some(db) = crate::db::get() else { return Self::default() };
+        let Some(db) = crate::db::get() else { return Self { chapters: crate::chapters::demo_list(id), ..Self::default() } };
         // Izoh va sharhlar ro'yxati sahifa bilan kelmaydi — tab ochilganda yuklanadi (`app.js` `[data-lazy]`)
         let (comments_total, reviews_total, rating, forum, chapters) = tokio::join!(
             social::comments_total(db, id, None),
