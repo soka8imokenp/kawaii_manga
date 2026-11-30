@@ -3910,7 +3910,7 @@ res.addEventListener("pointerover", function (e) {
 if (e.pointerType !== "mouse" || !desktop.matches) return;
 var card = e.target.closest(".ct-card");
 if (!card || card === pkFor) return;
-var m = (card.getAttribute("href") || "").match(/^\/anime\/(\d+)/);
+var m = (card.getAttribute("href") || "").match(/^\/manga\/(\d+)/);
 if (!m) return;
 pkHide(); pkFor = card;
 pkT = setTimeout(function () {
