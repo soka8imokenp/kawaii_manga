@@ -995,7 +995,7 @@ if (root.classList.contains("menu-open") || root.classList.contains("svc-on")) {
 t += dt / 1000;
 var dark = root.classList.contains("dark");
 // To'q binafsha (#32106e / #341170) — qorong'i fonda biroz yorqinroq, oq fonda och va shaffof
-var cr = dark ? 74 : 52, cg = dark ? 30 : 17, cb = dark ? 150 : 112, amax = dark ? 115 : 42;
+var cr = dark ? 150 : 122, cg = dark ? 28 : 18, cb = dark ? 74 : 56, amax = dark ? 115 : 42;
 sx += (mx - sx) * 0.12; sy += (my - sy) * 0.12; power += (target - power) * 0.06;
 var RAD = 15, R2 = RAD * RAD;
 for (var y = 0; y < H; y++) {
