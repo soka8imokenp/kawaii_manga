@@ -16,6 +16,7 @@ pub const ID_URL: &str = "https://id.kawaii.uz";
 pub const ANIME_URL: &str = "https://anime.kawaii.uz";
 pub const FORUM_URL: &str = "https://anime.kawaii.uz/forum";
 pub const RADIO_URL: &str = "https://anime.kawaii.uz/radio";
+pub const NEWS_URL: &str = "https://anime.kawaii.uz/news";
 pub const BOT_URL: &str = "https://t.me/kawaii_uz_bot";
 
 pub fn anime_href(id: i64) -> String {
@@ -282,15 +283,15 @@ fn catalog_menu() -> Markup {
     }
 }
 
-/// Kompyuter: menyu tugmasi ostidan ochiladigan ro'yxat (radio va bot). Telefondagi o'ngdan chiqadigan panel —
+/// Kompyuter: menyu tugmasi ostidan ochiladigan ro'yxat (yangiliklar va bot) — anime saytidagi bilan bir xil. Telefondagi o'ngdan chiqadigan panel —
 /// alohida (`menu`).
 fn more_menu() -> Markup {
     html! {
         div.nav-more data-drop {
             button.nav-btn type="button" aria-label="Boshqa boʻlimlar" title="Boshqa boʻlimlar" aria-haspopup="menu" aria-expanded="false" aria-controls="nav-drop" data-drop-btn { (icon("menu", "i-5")) }
             div.nav-drop #nav-drop role="menu" aria-label="Boshqa boʻlimlar" {
-                a.cat-row.drop-row href=(RADIO_URL) role="menuitem" data-no-spa { span.cat-ic { (icon("radio", "i-4_5")) } span { b { "Radio" } small { "J-pop va anime OST, jonli efir" } } }
-                a.cat-row.drop-row href=(BOT_URL) role="menuitem" { span.cat-ic { (icon("telegram", "i-4_5")) } span { b { "Telegram bot" } small { "Kawaii bot" } } }
+                a.cat-row.drop-row href=(NEWS_URL) role="menuitem" data-no-spa { span.cat-ic { (icon("calendar", "i-4_5")) } span { b { "Yangiliklar" } small { "Anime olamidagi yangiliklar" } } }
+                a.cat-row.drop-row href=(BOT_URL) role="menuitem" { span.cat-ic { (icon("telegram", "i-4_5")) } span { b { "Telegram bot" } small { "Botda tomosha qilish" } } }
             }
         }
     }
@@ -305,8 +306,10 @@ fn topbar() -> Markup {
                 nav.topnav aria-label="Asosiy boʻlimlar" {
                     a.nav-btn href="/catalog" aria-label="Qidiruv" title="Qidiruv (/)" data-qs-open aria-controls="qs" { (icon("search", "i-4_5")) }
                     (catalog_menu())
-                    a.nav-btn href=(ANIME_URL) data-no-spa { (icon("play-outline", "i-4_5")) span { "Anime" } }
                     a.nav-btn href=(FORUM_URL) data-no-spa { (icon("forum", "i-4_5")) span { "Forumlar" } }
+                    div.nav-rd {
+                        a.nav-btn href=(RADIO_URL) data-no-spa { (icon("radio", "i-4_5 nav-rd-ic")) i.rd-eq.nav-rd-eq aria-hidden="true" { i {} i {} i {} } span { "Radio" } }
+                    }
                     (more_menu())
                 }
                 div.topbar-end {
@@ -377,8 +380,8 @@ fn bottom_bar(path: &str) -> Markup {
             a.bbar-home.is-on[on("/")] href="/" aria-label="Bosh sahifa (bosib turing — Kawaii servislari)" data-svc-hold aria-current=[on("/").then_some("page")] {
                 span.mark {} @if on("/") { i.bbar-dot {} }
             }
-            a.bbar-btn href=(ANIME_URL) data-no-spa {
-                (icon("play-outline", "i-6")) span { "Anime" }
+            a.bbar-btn href=(RADIO_URL) data-no-spa {
+                (icon("radio", "i-6")) span { "Radio" }
             }
             button.bbar-btn type="button" data-menu-open aria-controls="menu" aria-expanded="false" { (icon("menu", "i-6")) span { "Menyu" } }
         }
@@ -452,12 +455,12 @@ fn menu() -> Markup {
                 summary { "Hamjamiyat" (icon("chevron-down", "i-4")) }
                 nav.mn-in aria-label="Hamjamiyat" {
                     (row(FORUM_URL, "forum", "Forumlar"))
+                    (row(NEWS_URL, "calendar", "Yangiliklar"))
                 }
             }
             details.mn-grp {
                 summary { "Kawaii saytlari" (icon("chevron-down", "i-4")) }
                 nav.mn-in aria-label="Kawaii saytlari" {
-                    (row(ANIME_URL, "play-outline", "Kawaii Anime"))
                     (row(RADIO_URL, "radio", "Radio"))
                     (row(BOT_URL, "telegram", "Telegram bot"))
                     (row(ID_URL, "user", "Kawaii ID"))

@@ -1,6 +1,6 @@
-//! Bosh sahifa: kun tanlovi (katta banner, yonida haftaning topi), to'rt tur — manga, manhwa, manhua, ranobe
-//! (har birida yelpig'ich bo'lib turgan uchta muqova va soni), keyin javonlar: mashhur, eng yuqori baho, davom
-//! etayotganlar, ranobe; pastda so'nggi sharhlar.
+//! Bosh sahifa: maskot bilan kirish qismi (sarlavha, qisqa matn, janrlar, katalog tugmasi va raqamlar; o'ngda —
+//! quyonquloq qiz, ortida katta "KAWAII" va 漫画), ostida ikki panel — haftaning trendlari (raqamlangan) va to'rt tur
+//! (muqovalar va soni), keyin javonlar: mashhur, eng yuqori baho, davom etayotganlar, ranobe; pastda sharhlar.
 //!
 //! Manbalar: asarlar — kawaii-api (`GET /titles?kind=manga…`, keshlangan), sharhlar — saytning o'z bazasi.
 
@@ -13,9 +13,10 @@ use maud::{Markup, html};
 
 use super::icons::icon;
 use super::layout::{self, Meta};
-use crate::api::{self, Card, List, Title};
+use crate::api::{self, Card, Genre, List};
 use crate::cache::PageCache;
-use crate::fmt::{label, num};
+use crate::assets;
+use crate::fmt::num;
 use crate::kinds::Kind;
 use crate::social;
 
@@ -30,10 +31,10 @@ pub async fn handler(headers: HeaderMap) -> Response {
 const SHELF: u32 = 18;
 
 pub struct Home {
-    /// Kun tanlovi: mashhurlardan banneri bor birinchisi
-    pub spot: Option<Title>,
-    /// Haftaning topi (kun tanlovidan tashqari, 5 ta)
-    pub top: Vec<Card>,
+    /// Katalogdagi hamma asarlar soni
+    pub total: u64,
+    /// Eng ko'p asarli janrlar (kirish qismidagi tezkor havolalar)
+    pub genres: Vec<Genre>,
     /// Har tur: soni va uchta muqova
     pub kinds: Vec<(Kind, u64, Vec<Card>)>,
     pub popular: Vec<Card>,
@@ -86,7 +87,7 @@ impl Home {
             kind_q(Kind::Manhwa, 3),
             kind_q(Kind::Manhua, 3),
         ];
-        let (popular, best, releasing, ranobe, manga, manhwa, manhua, reviews) = tokio::join!(
+        let (popular, best, releasing, ranobe, manga, manhwa, manhua, reviews, genres) = tokio::join!(
             a.titles(&qs[0]),
             a.titles(&qs[1]),
             a.titles(&qs[2]),
@@ -95,8 +96,12 @@ impl Home {
             a.titles(&qs[5]),
             a.titles(&qs[6]),
             async { match crate::db::get() { Some(db) => social::recent_reviews(db, 4).await, None => Vec::new() } },
+            a.genres(),
         );
-        let (_, popular) = cards(popular);
+        let (total, popular) = cards(popular);
+        let mut genres: Vec<Genre> = genres.iter().cloned().collect();
+        genres.sort_by(|x, y| y.titles.cmp(&x.titles));
+        genres.truncate(4);
         let (n_ranobe, ranobe) = cards(ranobe);
         let mut kinds: Vec<(Kind, u64, Vec<Card>)> = Vec::new();
         for (k, r) in [(Kind::Manga, manga), (Kind::Manhwa, manhwa), (Kind::Manhua, manhua)] {
@@ -105,16 +110,9 @@ impl Home {
         }
         kinds.push((Kind::Ranobe, n_ranobe, ranobe.iter().take(3).cloned().collect()));
 
-        // Kun tanlovi: mashhurlarning birinchi beshtasidan banneri bor va kattalar uchun emasi
-        let full = futures::future::join_all(popular.iter().take(5).map(|c| a.title(c.id))).await;
-        let spot = full
-            .into_iter()
-            .filter_map(Result::ok)
-            .find(|t| t.images.banner.is_some() && super::gate::reasons(t).is_empty());
-        let top = popular.iter().filter(|c| spot.as_ref().is_none_or(|s| s.id != c.id)).take(5).cloned().collect();
         Self {
-            spot,
-            top,
+            total,
+            genres,
             kinds,
             popular,
             best: cards(best).1,
@@ -153,9 +151,11 @@ pub fn render(d: &Home) -> String {
             crumbs: Vec::new(),
         },
         html! {
-            h1.sr-only { "Kawaii Manga — manga, manhwa, manhua va ranobe" }
-            @if let Some(t) = &d.spot { (spotlight(t, &d.top)) }
-            (kind_tiles(&d.kinds))
+            (hero(d))
+            div.mg-duo {
+                (trends(&d.popular))
+                (kind_list(&d.kinds))
+            }
             (shelf("h-pop", "Mashhur", "Hozir eng koʻp oʻqilayotganlar", "/catalog", &d.popular))
             (shelf("h-best", "Eng yuqori baho", "Oʻquvchilar eng yuqori baholagan asarlar", "/catalog?sort=score", &d.best))
             (shelf("h-rel", "Davom etmoqda", "Yangi boblari chiqib turgan asarlar", "/catalog?status=RELEASING", &d.releasing))
@@ -172,6 +172,110 @@ pub fn render(d: &Home) -> String {
     )
 }
 
+// ── Kirish qismi ────────────────────────────────────────────────────────────
+
+/// Chapda — sarlavha, qisqa matn, janrlar, katalog tugmasi va raqamlar; o'ngda — maskot, ortida katta "KAWAII"
+/// yozuvi va vertikal 漫画, oyog'ida — hozir eng mashhur asar kartasi.
+fn hero(d: &Home) -> Markup {
+    let ranobe = d.kinds.iter().find(|k| k.0 == Kind::Ranobe).map_or(0, |k| k.1);
+    let first = d.popular.first();
+    html! {
+        section.mg-hero aria-labelledby="h-hero" {
+            span.mg-hero-word aria-hidden="true" { "KAWAII" }
+            div.mg-hero-text {
+                p.mg-hero-cap { span.mono { "VOL. 01 / START" } i {} span.mg-live { "Tizim onlayn" } }
+                h1 #h-hero { "Olamingizni" br; em { "kashf" } " eting." }
+                p.mg-hero-lead { "Manga, manhwa va ranobelarning oʻzbek tilidagi eng yirik va estetik arxivi. Biz sanʼatni qadrlaymiz." }
+                @if !d.genres.is_empty() {
+                    div.mg-hero-genres {
+                        @for g in &d.genres { a href={ "/catalog?genre=" (g.id) } { "#" (g.name) } }
+                    }
+                }
+                div.mg-hero-cta {
+                    a.btn-watch href="/catalog" { (icon("book", "i-5")) span { "Katalogga kirish" } }
+                    a.btn-ghost href="/random" data-no-spa { (icon("dice", "i-5")) span { "Tasodifiy" } }
+                }
+                dl.mg-hero-stats {
+                    div { dt { "Asarlar" } dd.mono { (num(d.total)) } }
+                    div { dt { "Ranobe" } dd.mono { (num(ranobe)) } }
+                    div { dt { "Turlar" } dd.mono { "4" } }
+                }
+            }
+            div.mg-hero-art aria-hidden="true" {
+                span.mg-hero-kanji { "漫画" }
+                i.mg-hero-ring {}
+                img.mg-hero-girl src=(assets::url("img/mascot/bunny.webp")) alt="" width="933" height="1400" decoding="async" fetchpriority="high";
+            }
+            @if let Some(c) = first {
+                a.mg-hero-pick href=(super::title::href(c.id)) {
+                    span.mg-hero-pick-p { @if let Some(v) = c.poster.as_ref().and_then(|p| p.small()) { img src=(v.url) alt="" width="48" height="68" decoding="async"; } }
+                    span.mg-hero-pick-b {
+                        small { "Hozir №1" }
+                        b { (c.title) }
+                        span { (Kind::of_card(c).name()) @if let Some(s) = c.score { " · " (icon("star", "i-3_5 t-p")) (format!("{s:.1}")) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── Trendlar va turlar ──────────────────────────────────────────────────────
+
+/// Haftaning trendlari: katta raqam (01–05), muqova, nom va turi.
+fn trends(list: &[Card]) -> Markup {
+    html! {
+        section.mg-panel.reveal aria-labelledby="h-trend" {
+            div.mg-panel-h { h2 #h-trend { "Hafta trendlari" } a.sec-all href="/catalog" { "Barchasi" (icon("chevron-right", "i-5")) } }
+            ol.mg-trend {
+                @for (i, c) in list.iter().take(5).enumerate() {
+                    li {
+                        a.mg-trend-i href=(super::title::href(c.id)) {
+                            span.mg-trend-n.mono { (format!("{:02}", i + 1)) }
+                            span.mg-trend-p { @if let Some(v) = c.poster.as_ref().and_then(|p| p.small()) { img src=(v.url) alt="" width="44" height="62" loading="lazy" decoding="async"; } }
+                            span.mg-trend-b {
+                                b { (c.title) }
+                                span { (Kind::of_card(c).name()) @if let Some(y) = c.year { " · " (y) } @if let Some(n) = c.chapters { " · " (n) " bob" } }
+                            }
+                            @if let Some(s) = c.score { span.mg-trend-s { (icon("star", "i-3_5")) (format!("{s:.1}")) } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// To'rt tur: qator — rangli belgi, nomi va izohi, soni, kichik muqovalar yelpig'ichi, strelka.
+fn kind_list(list: &[(Kind, u64, Vec<Card>)]) -> Markup {
+    let sub = |k: Kind| match k {
+        Kind::Manga => "Yaponiya komikslari",
+        Kind::Manhwa => "Koreya — rangli, vertikal",
+        Kind::Manhua => "Xitoy komikslari",
+        Kind::Ranobe => "Yengil romanlar — matn",
+    };
+    html! {
+        section.mg-panel.reveal aria-labelledby="h-kinds" {
+            div.mg-panel-h { h2 #h-kinds { "Formatlar" } }
+            nav.mg-kl aria-label="Asar turlari" {
+                @for (k, n, covers) in list {
+                    a.mg-kl-i href={ "/catalog?type=" (k.key()) } data-kind=(k.key()) {
+                        span.mg-kl-dot {}
+                        span.mg-kl-b { b { (k.name()) } small { (sub(*k)) } }
+                        span.mg-fan aria-hidden="true" {
+                            @for c in covers.iter().take(3).rev() {
+                                @if let Some(v) = c.poster.as_ref().and_then(|p| p.small()) { img src=(v.url) alt="" width="40" height="56" loading="lazy" decoding="async"; }
+                            }
+                        }
+                        span.mg-kl-n.mono { (num(*n)) }
+                        (icon("chevron-right", "i-4 mg-kl-go"))
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Bo'lim sarlavhasi: nom, izoh va "Barchasi" havolasi.
 fn header(id: &str, title: &str, desc: &str, href: &str) -> Markup {
     html! {
@@ -181,107 +285,6 @@ fn header(id: &str, title: &str, desc: &str, href: &str) -> Markup {
                 p { (desc) }
             }
             a.sec-all href=(href) { "Barchasi" (icon("chevron-right", "i-5")) }
-        }
-    }
-}
-
-// ── Kun tanlovi ─────────────────────────────────────────────────────────────
-
-/// Chapda — katta banner ustida nom, janrlar, qisqa tavsif va tugmalar; o'ngda — haftaning topi (raqamlar bilan).
-fn spotlight(t: &Title, top: &[Card]) -> Markup {
-    let kind = Kind::of(t);
-    let banner = t.images.banner.as_ref().and_then(|b| b.max());
-    let poster = t.images.poster.as_ref().and_then(|p| p.max().or(p.small()));
-    let desc = ["uz", "en"]
-        .iter()
-        .find_map(|l| t.descriptions.get(*l).filter(|d| !d.trim().is_empty()))
-        .map(|d| social::excerpt(d, 240));
-    let href = super::title::href(t.id);
-    html! {
-        section.mg-spot aria-label="Kun tanlovi" {
-            article.mg-spot-main {
-                @if let Some(b) = banner {
-                    img.mg-spot-bg src=(b.url) alt="" width=(b.width) height=(b.height) decoding="async" fetchpriority="high";
-                }
-                div.mg-spot-shade aria-hidden="true" {}
-                div.mg-spot-body {
-                    @if let Some(p) = poster {
-                        a.mg-spot-poster href=(href) tabindex="-1" aria-hidden="true" {
-                            img src=(p.url) alt="" width=(p.width) height=(p.height) decoding="async";
-                        }
-                    }
-                    div.mg-spot-text {
-                        span.mg-spot-cap { "Kun tanlovi" i {} (kind.name()) }
-                        h2.mg-spot-t { a href=(href) { (t.title) } }
-                        div.mg-spot-tags {
-                            @if let Some(s) = t.scores.mal.score { span.tag { (icon("star", "i-4 t-p")) span.mono { (format!("{s:.1}")) } } }
-                            @if let Some(s) = &t.status { span.tag { (label("status", s)) } }
-                            @if let Some(n) = t.chapters { span.tag { (n) " bob" } }
-                            @for g in t.genres.iter().take(3) { span.tag { (g.name) } }
-                        }
-                        @if let Some(d) = desc { p.mg-spot-desc { (d) } }
-                        div.mg-spot-acts {
-                            a.btn-watch href=(href) { (icon("book", "i-5")) span { "Batafsil" } }
-                            a.btn-ghost href="/random" data-no-spa { (icon("dice", "i-5")) span { "Tasodifiy" } }
-                        }
-                    }
-                }
-            }
-            @if !top.is_empty() {
-                aside.mg-top aria-labelledby="h-week" {
-                    h2 #h-week { "Haftaning topi" }
-                    ol {
-                        @for (i, c) in top.iter().enumerate() {
-                            li {
-                                a.mg-top-i href=(super::title::href(c.id)) {
-                                    span.mg-top-n.mono { (i + 2) }
-                                    span.mg-top-p {
-                                        @if let Some(v) = c.poster.as_ref().and_then(|p| p.small()) { img src=(v.url) alt="" width="48" height="68" loading="lazy" decoding="async"; }
-                                    }
-                                    span.mg-top-b {
-                                        span.mg-top-t { (c.title) }
-                                        span.mg-top-m {
-                                            (Kind::of_card(c).name())
-                                            @if let Some(y) = c.year { " · " (y) }
-                                            @if let Some(s) = c.score { " · " (icon("star", "i-3_5 t-p")) (format!("{s:.1}")) }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ── Turlar ──────────────────────────────────────────────────────────────────
-
-/// To'rt tur: har birida yelpig'ich bo'lib turgan uchta muqova, nomi va soni — katalogning shu turiga.
-fn kind_tiles(list: &[(Kind, u64, Vec<Card>)]) -> Markup {
-    let sub = |k: Kind| match k {
-        Kind::Manga => "Yaponiya komikslari",
-        Kind::Manhwa => "Koreya — rangli, vertikal",
-        Kind::Manhua => "Xitoy komikslari",
-        Kind::Ranobe => "Yengil romanlar",
-    };
-    html! {
-        nav.mg-tiles.stagger aria-label="Asar turlari" {
-            @for (i, (k, n, covers)) in list.iter().enumerate() {
-                a.mg-tile href={ "/catalog?type=" (k.key()) } style={ "--n:" (i) } data-kind=(k.key()) {
-                    span.mg-fan aria-hidden="true" {
-                        @for c in covers.iter().take(3).rev() {
-                            @if let Some(v) = c.poster.as_ref().and_then(|p| p.small()) { img src=(v.url) alt="" width="96" height="136" loading="lazy" decoding="async"; }
-                        }
-                    }
-                    span.mg-tile-b {
-                        b { (k.name()) }
-                        small { (sub(*k)) }
-                    }
-                    span.mg-tile-n.mono { (num(*n)) }
-                }
-            }
         }
     }
 }
