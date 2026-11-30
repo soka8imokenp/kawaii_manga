@@ -2390,6 +2390,8 @@ track.addEventListener("pointerup", end);
 track.addEventListener("pointercancel", end);
 track.addEventListener("wheel", stop, { passive: true });
 track.addEventListener("touchstart", stop, { passive: true });
+// Havola va rasmni brauzer o'zi "ko'tarib" olib ketmasin (aks holda tortish o'rniga drag-and-drop boshlanadi)
+track.addEventListener("dragstart", function (e) { e.preventDefault(); });
 track.addEventListener("click", function (e) { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
 }
 if (window.ResizeObserver) { var ro = new ResizeObserver(update); ro.observe(track); if (track.firstElementChild) ro.observe(track.firstElementChild); if (window.kvPageSignal) window.kvPageSignal.addEventListener("abort", function () { ro.disconnect(); }); }

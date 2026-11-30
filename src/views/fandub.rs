@@ -809,6 +809,46 @@ pub async fn list(Query(q): Query<ListQuery>, headers: axum::http::HeaderMap) ->
     r
 }
 
+/// `GET /teams` — tarjimon jamoalari (fandublar ro'yxati ko'rinishida). kawaii-api'da manga tarjimonlari hali yo'q:
+/// jamoalar boblar bilan birga paydo bo'ladi (jamoa bob yuklaydi) — hozircha nima bo'lishini aytadigan bo'sh holat.
+pub async fn teams() -> Response {
+    layout::page(
+        Meta {
+            title: "Jamoalar — manga tarjimonlari — Kawaii",
+            description: "Manga, manhwa va ranobeni oʻzbek tiliga tarjima qiladigan jamoalar: tarjimalari, aʼzolari va havolalari.",
+            path: "/teams",
+            crumbs: vec![layout::Crumb::here("Jamoalar")],
+        },
+        html! {
+            form.ct.ct-fd action="/teams" method="get" role="search" aria-label="Jamoalar" {
+                div.ctx {
+                    div.ctx-top {
+                        div.ctx-h {
+                            a.ctx-back href="/" data-back aria-label="Ortga" { (icon("chevron-left", "i-5")) }
+                            h1 { "Jamoalar" }
+                        }
+                    }
+                    label.ct-search {
+                        (icon("search", "i-5"))
+                        span.sr-only { "Qidiruv" }
+                        input type="search" name="q" placeholder="Jamoa yoki tarjimon nomi…" autocomplete="off" enterkeyhint="search" maxlength="100" disabled;
+                    }
+                    div.ct-layout {
+                        div.ct-main {
+                            div.ct-empty {
+                                (icon("users", "i-6"))
+                                h2 { "Tarjimon jamoalari tez orada" }
+                                p { "Jamoalar boblarni shu yerga yuklaydi: har jamoaning sahifasi, tarjimalari, aʼzolari va obunasi boʻladi. Jamoangiz bilan qoʻshilmoqchi boʻlsangiz — Telegram kanalimizga yozing." }
+                                a.btn-ghost href="https://t.me/kawaii_uz_official" { (icon("telegram", "i-5")) span { "Kawaii kanali" } }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
 /// Ro'yxat kartasi: ixcham, gorizontal — logotip, nom, bitta qator ma'lumot, baho. Banner bo'lsa — kartaning xira
 /// foni (banner joyi emas, shuning uchun 4:1 talab qilinmaydi); bo'lmasa — oddiy karta, bo'sh rangli tasmasiz.
 fn list_card(f: &FandubCard, i: usize) -> Markup {

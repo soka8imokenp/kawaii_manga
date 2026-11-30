@@ -365,7 +365,7 @@ pub fn render(b: &Bundle, cm: &Community) -> String {
 /// Qisqa ma'lumot — yonga suriladigan qator (turi, holati, epizodlar, efir, studiya, …) va yosh + janrlar.
 fn mobile_facts(b: &Bundle) -> Markup {
     let t = &b.title;
-    let studios: Vec<&api::Studio> = t.studios.iter().filter(|s| s.role == "studio").collect();
+    let studios: Vec<&api::Studio> = t.studios.iter().filter(|s| s.role == "publisher").collect();
     let cells: Vec<(&str, Markup)> = [
         ("Turi", Some(html! { (Kind::of(t).name()) })),
         ("Holati", t.status.as_deref().map(|s| html! { span.(if s == "RELEASING" { "t-live" } else { "" }) { (label("status", s)) } })),
@@ -381,8 +381,8 @@ fn mobile_facts(b: &Bundle) -> Markup {
         ),
         ("Chiqqan", t.dates.start.as_deref().map(|a| html! { (date(a)) })),
         (
-            "Studiya",
-            (!studios.is_empty()).then(|| html! { @for (i, s) in studios.iter().enumerate() { @if i > 0 { ", " } a href={ "/studio/" (s.id) } { (s.name) } } }),
+            "Nashriyot",
+            (!studios.is_empty()).then(|| html! { @for (i, s) in studios.iter().enumerate() { @if i > 0 { ", " } a href=(super::studio::href(s.id)) { (s.name) } } }),
         ),
         ("Asl manba", t.source_material.as_deref().map(|s| html! { (label("source", s)) })),
         ("Mamlakat", t.country.as_deref().map(|c| html! { (label("country", c)) })),
@@ -708,7 +708,7 @@ fn info(b: &Bundle) -> Markup {
         ),
         (
             "Nashriyot",
-            (!studios.is_empty()).then(|| html! { @for (i, s) in studios.iter().take(4).enumerate() { @if i > 0 { ", " } a href={ "/studio/" (s.id) } { (s.name) } } }),
+            (!studios.is_empty()).then(|| html! { @for (i, s) in studios.iter().take(4).enumerate() { @if i > 0 { ", " } a href=(super::studio::href(s.id)) { (s.name) } } }),
         ),
         ("Muallif", director.map(|d| html! { a href=(super::people::person_href(d.id)) { (d.name) } })),
         ("Nashr", aired.map(|a| html! { (a) })),
@@ -1237,7 +1237,6 @@ mod tests {
             "Kaikai Kitan",
             "Bogʻliq",
             "Davomi",
-            "MAPPA",
             "Kuz 2020",
             "3-oktyabr, 2020",
             "MyAnimeList",

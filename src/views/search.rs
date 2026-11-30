@@ -18,8 +18,7 @@ use crate::fmt::label;
 /// Oynadagi tablar: (kalit, nom). Birinchisi — standart.
 pub const TABS: &[(&str, &str)] = &[
     ("anime", "Asarlar"),
-    ("fandub", "Fandublar"),
-    ("studio", "Studiyalar"),
+    ("team", "Jamoalar"),
     ("character", "Personajlar"),
     ("person", "Odamlar"),
     ("franchise", "Franshizalar"),
@@ -93,8 +92,8 @@ fn catalog_link(q: &str) -> String {
 fn hint(tab: &str) -> Markup {
     let (text, link) = match tab {
         "fandub" => ("Fandub nomini yozing — barcha jamoalar roʻyxati", ("/fandubs", "fandublar sahifasida")),
-        "studio" => ("Studiya nomini yozing — masalan, MAPPA yoki ufotable", ("/studios", "studiyalar sahifasida")),
-        "publisher" => ("Nashriyot nomini yozing — masalan, Shueisha yoki Kodansha", ("/studios", "studiyalar sahifasida")),
+        "team" => ("Tarjimon jamoasi nomini yozing", ("/teams", "jamoalar sahifasida")),
+        "publisher" => ("Nashriyot nomini yozing — masalan, Shueisha yoki Kodansha", ("/publishers", "nashriyotlar sahifasida")),
         "character" => ("Personaj ismini yozing — masalan, Gojo yoki Frieren", ("/catalog", "katalogda")),
         "person" => ("Seiyuu, rejissyor yoki muallif ismini yozing", ("/catalog", "katalogda")),
         "franchise" => ("Franshiza nomini yozing — barcha fasllar va filmlar bitta qatorda", ("/catalog", "katalogda")),
@@ -248,11 +247,11 @@ fn studios(q: &str, list: &[StudioCard]) -> Markup {
         @if list.is_empty() { (empty(q)) } @else {
             div.qs-list {
                 @for s in list {
-                    a.qs-item href={ "/studio/" (s.id) } {
+                    a.qs-item href=(super::studio::href(s.id)) {
                         (super::studio::logo(s.logo.as_ref(), &s.name, "qs-st", false))
                         span.qs-body {
                             span.qs-name { (s.name) }
-                            span.qs-meta { span { (s.titles) " ta anime" } }
+                            span.qs-meta { span { (s.titles) " ta asar" } }
                         }
                     }
                 }

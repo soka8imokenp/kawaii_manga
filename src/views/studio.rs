@@ -1,9 +1,10 @@
-//! Studiyalar: ro'yxat (`/studios`) va studiya sahifasi (`/studio/{id}`).
+//! Nashriyotlar: ro'yxat (`/publishers`) va nashriyot sahifasi (`/publisher/{id}`) — anime saytidagi studiyalar bo'limi
+//! asosida (kawaii-api'da nashriyotlar ham `/studios`, rol — `publisher`).
 //! - Sahifa: banner o'rniga mashhur posterlar devori, logotip "vizitka"da, katta raqamlar qatori; tablar (fandub
 //!   sahifasidagi kabi): Asosiy (haqida, eng mashhurlari, faollik grafigi, janrlar), Animelari (rol va tartib joyida
 //!   almashadi — `X-Swap: 1`, cheksiz ro'yxat — `X-Fragment: 1`, "Yuqoriga") va Izohlar (yangiliklardagi kabi muhokama).
 //! - Ro'yxat: reyting-ma'lumotnoma — o'rin, monogramma/logotip, nomi, animelar soni va o'zi animatsiya qilganlari ulushi;
-//!   tartib va "Animatsiya studiyalari / Hammasi" joyida almashadi, ro'yxat cheksiz.
+//!   tartib va "Nashriyotlar / Hammasi" joyida almashadi, ro'yxat cheksiz.
 //! Ma'lumot — kawaii-api `/studios`, `/studios/{id}`, `/studios/{id}/titles` (MAL'dan).
 
 use axum::extract::{Form, Path, Query};
@@ -26,10 +27,10 @@ const MAX_PAGE: u32 = 200;
 
 /// Anime'lar filtri: URL qiymati → API qiymati, nomi
 const ROLES: [(&str, &str, &str); 4] = [
-    ("all", "all", "Hammasi"),
-    ("studio", "studio", "Animatsiya"),
-    ("producer", "producer", "Prodyuser"),
+    ("publisher", "publisher", "Nashr qilgan"),
+    ("serialization", "serialization", "Jurnalda"),
     ("licensor", "licensor", "Litsenziar"),
+    ("all", "all", "Hammasi"),
 ];
 const TITLE_SORTS: [(&str, &str, &str); 3] = [
     ("newest", "year", "Yangilari"),
@@ -37,7 +38,7 @@ const TITLE_SORTS: [(&str, &str, &str); 3] = [
     ("popular", "popular", "Mashhurlik"),
 ];
 const LIST_SORTS: [(&str, &str, &str); 4] = [
-    ("titles", "titles", "Koʻp anime"),
+    ("titles", "titles", "Koʻp asar"),
     ("favorites", "favorites", "Sevimli"),
     ("name", "name", "Nomi (A–Z)"),
     ("newest", "newest", "Yangi tashkil topgan"),
@@ -59,7 +60,7 @@ pub struct ListQuery {
 }
 
 pub fn href(id: i64) -> String {
-    format!("/studio/{id}")
+    format!("/publisher/{id}")
 }
 
 fn pick<'a>(
@@ -101,9 +102,9 @@ pub async fn handler(Path(key): Path<String>, Query(q): Query<StudioQuery>, head
                 Some(db) => Some(social::comments_total_of(db, Subject::Studio(id)).await),
                 None => None,
             };
-            let title = format!("{} — anime studiyasi — Kawaii", b.info.name);
+            let title = format!("{} — manga nashriyoti — Kawaii", b.info.name);
             let desc = format!(
-                "{}: {} ta anime{}. Kawaii'da oʻzbekcha tomosha qiling.",
+                "{}: {} ta asar{}. Kawaii'da oʻzbek tilida oʻqing.",
                 b.info.name,
                 b.info.stats.titles,
                 years(&b.info).map(|y| format!(", {y}")).unwrap_or_default()
@@ -113,14 +114,14 @@ pub async fn handler(Path(key): Path<String>, Query(q): Query<StudioQuery>, head
                     title: &title,
                     description: &desc,
                     path: &href(id),
-                    crumbs: vec![layout::Crumb::link("Studiyalar", "/studios"), layout::Crumb::here(b.info.name.clone())],
+                    crumbs: vec![layout::Crumb::link("Nashriyotlar", "/publishers"), layout::Crumb::here(b.info.name.clone())],
                 },
                 render(&b, role.0, sort.0, page, comments),
             )
         }
         Err(api::Error::NotFound) => layout::not_found(),
         Err(api::Error::Unavailable(e)) => {
-            tracing::error!("studiya {id}: kawaii-api ishlamayapti: {e}");
+            tracing::error!("nashriyot {id}: kawaii-api ishlamayapti: {e}");
             unavailable()
         }
     }
@@ -145,27 +146,35 @@ fn kind(s: &StudioInfo) -> &'static str {
         "serialization",
     ]
     .into_iter()
-    .max_by_key(|k| (r(k), *k == "studio"))
-    .unwrap_or("studio");
+    .max_by_key(|k| (r(k), *k == "publisher"))
+    .unwrap_or("publisher");
+    // Manga saytida: kitob chiqargan bo'lsa — avvalo nashriyot
+    let max = if r("publisher") > 0 { "publisher" } else { max };
     match max {
         "producer" => "Prodyuserlik kompaniyasi",
         "licensor" => "Litsenziar",
-        "publisher" => "Nashriyot",
+        "studio" => "Animatsiya studiyasi",
         "serialization" => "Jurnal",
-        _ => "Animatsiya studiyasi",
+        _ => "Nashriyot",
     }
 }
 
 fn render(b: &StudioBundle, rol: &str, tartib: &str, page: u32, comments: Option<i64>) -> Markup {
-    let s = &b.info;
+    // "Eng mashhurlari" va posterlar devori — faqat nashr qilgan asarlari (kawaii-api ro'yxatida anime'lar ham bor)
+    let mut info = b.info.clone();
+    info.popular.retain(|c| c.kind != "anime");
+    if info.popular.is_empty() {
+        info.popular = b.titles.data.iter().filter(|r| r.title.kind != "anime").map(|r| r.title.clone()).take(10).collect();
+    }
+    let s = &info;
     html! {
         div.fd-page.st-page {
             (hero(s))
             // Tablar: Asosiy, Animelari, Izohlar — panel joyida almashadi, manzilda #titles / #comments
             div.an-bar.fdp-tabs data-tabbar {
-                (super::ui::scroller("an-tabs", "Studiya sahifasi", Some("tablist"), html! {
+                (super::ui::scroller("an-tabs", "Nashriyot sahifasi", Some("tablist"), html! {
                     a.an-tab.is-on href="#overview" role="tab" data-view-go="overview" aria-selected="true" { "Asosiy" }
-                    a.an-tab href="#titles" role="tab" data-view-go="titles" aria-selected="false" { "Animelari" span.an-tab-n { (num(s.stats.titles)) } }
+                    a.an-tab href="#titles" role="tab" data-view-go="titles" aria-selected="false" { "Asarlari" span.an-tab-n { (num(s.stats.titles)) } }
                     @if let Some(n) = comments {
                         a.an-tab href="#comments" role="tab" data-view-go="comments" aria-selected="false" { "Izohlar" @if n > 0 { span.an-tab-n { (num(n as u64)) } } }
                     }
@@ -185,12 +194,12 @@ fn render(b: &StudioBundle, rol: &str, tartib: &str, page: u32, comments: Option
                         }
                     }
                 }
-                div.an-view data-view="titles" role="tabpanel" aria-label="Animelari" hidden {
+                div.an-view data-view="titles" role="tabpanel" aria-label="Asarlari" hidden {
                     (all_titles(b, rol, tartib, page))
                 }
                 @if let Some(n) = comments {
                     div.an-view.cm-view data-view="comments" role="tabpanel" aria-label="Izohlar" hidden {
-                        (discussion(&format!("{}/comments", href(s.id)), n, "Studiya haqida fikringizni yozing…"))
+                        (discussion(&format!("{}/comments", href(s.id)), n, "Nashriyot haqida fikringizni yozing…"))
                     }
                 }
             }
@@ -238,10 +247,10 @@ fn numbers(s: &StudioInfo) -> Vec<(&'static str, Markup)> {
     let st = &s.stats;
     let role = |r: &str| st.roles.get(r).copied().unwrap_or(0);
     let main: Vec<(&'static str, Option<Markup>)> = vec![
-        ("Anime", Some(html! { (num(st.titles)) })),
+        ("Asarlar", Some(html! { (num(st.titles)) })),
         (
-            "Animatsiya qilgan",
-            (role("studio") > 0).then(|| html! { (num(role("studio"))) }),
+            "Nashr qilgan",
+            (role("publisher") > 0).then(|| html! { (num(role("publisher"))) }),
         ),
         (
             "Oʻrtacha baho",
@@ -256,7 +265,7 @@ fn numbers(s: &StudioInfo) -> Vec<(&'static str, Markup)> {
                 .map(|f| html! { (icon("heart", "i-5 t-pink")) (compact(f)) }),
         ),
         (
-            "Tomoshabinlar (MAL)",
+            "Oʻquvchilar (MAL)",
             (st.members > 0).then(|| html! { (compact(st.members)) }),
         ),
     ];
@@ -273,8 +282,8 @@ fn numbers(s: &StudioInfo) -> Vec<(&'static str, Markup)> {
                 .map(|y| html! { (y) }),
         ),
         (
-            "Prodyuser sifatida",
-            (role("producer") > 0).then(|| html! { (num(role("producer"))) }),
+            "Jurnalda",
+            (role("serialization") > 0).then(|| html! { (num(role("serialization"))) }),
         ),
         (
             "Asosiy janri",
@@ -311,7 +320,7 @@ fn about(s: &StudioInfo, text: &str) -> Markup {
     let lang = s.about_lang.as_deref().unwrap_or("en");
     html! {
         section.sec.reveal #about aria-labelledby="h-sa" {
-            div.sec-head { div { h2 #h-sa { "Studiya haqida" } p { @if lang == "uz" { "Oʻzbekcha" } @else { (label("lang", lang)) " — MyAnimeList" } } } }
+            div.sec-head { div { h2 #h-sa { "Nashriyot haqida" } p { @if lang == "uz" { "Oʻzbekcha" } @else { (label("lang", lang)) " — MyAnimeList" } } } }
             (super::ui::description(&[(lang, html! { @for p in text.split('\n').map(str::trim).filter(|p| !p.is_empty()) { p { (p) } } })]))
         }
     }
@@ -328,7 +337,7 @@ fn popular(list: &[Card]) -> Markup {
             ol.st-top {
                 @for (i, c) in list.iter().enumerate() {
                     li {
-                        a.st-row.adult[super::gate::sensitive_card(c)] href=(super::layout::anime_href(c.id)) {
+                        a.st-row.adult[super::gate::sensitive_card(c)] href=(super::anime::kind_href(&c.kind, c.id)) {
                             span.st-rank.mono { (format!("{:02}", i + 1)) }
                             span.st-thumb {
                                 @if let Some(v) = c.poster.as_ref().and_then(|p| p.small()) { (img(Some(v), "", i < 4)) } @else { (avatar(None, &c.title, "av-poster")) }
@@ -373,7 +382,7 @@ fn all_titles(b: &StudioBundle, rol: &str, tartib: &str, page: u32) -> Markup {
     };
     let roles: Vec<_> = ROLES.iter().filter(|r| r.0 == rol || count(r.1).is_some_and(|n| n > 0)).collect();
     html! {
-        section.st-titles #titles aria-label="Barcha animelari" {
+        section.st-titles #titles aria-label="Barcha asarlari" {
             div.st-tools {
                 @if roles.len() > 2 {
                     div.fdp-filter role="tablist" aria-label="Rol" {
@@ -402,7 +411,7 @@ fn all_titles(b: &StudioBundle, rol: &str, tartib: &str, page: u32) -> Markup {
 fn titles_box(b: &StudioBundle, rol: &str, tartib: &str, page: u32) -> Markup {
     html! {
         @if b.titles.data.is_empty() {
-            (super::ui::empty_state("search", "Bu yerda hozircha anime yoʻq", "Boshqa rolni tanlab koʻring"))
+            (super::ui::empty_state("search", "Bu yerda hozircha asar yoʻq", "Boshqa rolni tanlab koʻring"))
         } @else {
             div.fdp-titles data-infinite {
                 div.ct-grid data-infinite-list { (title_items(b, rol, tartib, page)) }
@@ -455,7 +464,7 @@ fn activity(s: &StudioInfo) -> Markup {
         div.side-card.reveal {
             h2.side-h { "Faollik" }
             p.st-sub { "Eng samarali yil: " b { (best_y) } " (" (best_n) " ta)" }
-            div.st-bars role="img" aria-label={ "Yillar boʻyicha animelar: " (from) "–" (last) } {
+            div.st-bars role="img" aria-label={ "Yillar boʻyicha asarlar: " (from) "–" (last) } {
                 @for (y, n) in &bars {
                     span.st-bar title={ (y) ": " (n) " ta" } style={ "--h:" (format!("{:.1}", *n as f32 / max as f32 * 100.0)) "%" } { i {} }
                 }
@@ -472,7 +481,7 @@ fn genres(s: &StudioInfo) -> Markup {
             h2.side-h { "Janrlari" }
             div.st-genres {
                 @for g in &s.genres {
-                    a.st-genre href={ "/catalog?genre=" (g.id) "&studio=" (s.id) } title={ (g.count) " ta anime" } {
+                    a.st-genre href={ "/catalog?genre=" (g.id) "&studio=" (s.id) } title={ (g.count) " ta asar" } {
                         span.st-genre-top { span { (g.name) } span.mono.muted { (format!("{:.0}%", g.count as f32 / total as f32 * 100.0)) } }
                         span.bar { i style={ "width:" (format!("{:.1}", g.count as f32 / total as f32 * 100.0)) "%" } {} }
                     }
@@ -533,7 +542,7 @@ pub async fn comments(Path(key): Path<String>, Query(q): Query<CommentsQuery>) -
     let base = href(id);
     if page == 1 {
         if list.is_empty() {
-            return live_fragment(super::ui::empty_state("comment", "Hali izoh yoʻq", "Studiya haqidagi fikringizni birinchi boʻlib yozing — sevimli ishi, uslubi yoki savol."), None);
+            return live_fragment(super::ui::empty_state("comment", "Hali izoh yoʻq", "Nashriyot haqidagi fikringizni birinchi boʻlib yozing — sevimli ishi, uslubi yoki savol."), None);
         }
         return live_fragment(html! { @for c in &list { (comment_at(&base, c, false)) } }, next);
     }
@@ -560,7 +569,7 @@ pub struct CommentForm {
 /// `POST /studio/{id}/comments` → yangi izoh (HTML). Studiya kawaii-api'da bor-yo'qligi tekshiriladi.
 pub async fn add_comment(headers: HeaderMap, Path(key): Path<String>, Form(f): Form<CommentForm>) -> Response {
     let Some(id) = studio_id(&key) else {
-        return super::me::err(StatusCode::NOT_FOUND, "Studiya topilmadi");
+        return super::me::err(StatusCode::NOT_FOUND, "Nashriyot topilmadi");
     };
     let (s, pool) = match super::me::writer(&headers).await {
         Ok(x) => x,
@@ -571,7 +580,7 @@ pub async fn add_comment(headers: HeaderMap, Path(key): Path<String>, Form(f): F
         Err(r) => return r,
     };
     if f.parent.is_none() && api::get().studio(id).await.is_err() {
-        return super::me::err(StatusCode::NOT_FOUND, "Studiya topilmadi");
+        return super::me::err(StatusCode::NOT_FOUND, "Nashriyot topilmadi");
     }
     match social::add_to(pool, s.claims.sub, Subject::Studio(id), f.parent, &body, false).await {
         Ok(cid) => match social::comment_by_id(pool, cid).await {
@@ -580,7 +589,7 @@ pub async fn add_comment(headers: HeaderMap, Path(key): Path<String>, Form(f): F
         },
         Err(social::WriteError::BadParent) => super::me::err(StatusCode::BAD_REQUEST, "Izoh topilmadi"),
         Err(social::WriteError::Db(e)) => {
-            tracing::error!("studiya izohi: {e}");
+            tracing::error!("nashriyot izohi: {e}");
             super::me::err(StatusCode::INTERNAL_SERVER_ERROR, "Saqlanmadi")
         }
     }
@@ -603,7 +612,7 @@ fn list_url(text: &str, tartib: &str, all: bool, p: u32) -> String {
     if p > 1 {
         parts.push(format!("page={p}"));
     }
-    if parts.is_empty() { "/studios".to_string() } else { format!("/studios?{}", parts.join("&")) }
+    if parts.is_empty() { "/publishers".to_string() } else { format!("/publishers?{}", parts.join("&")) }
 }
 
 pub async fn list(Query(q): Query<ListQuery>, headers: HeaderMap) -> Response {
@@ -611,7 +620,7 @@ pub async fn list(Query(q): Query<ListQuery>, headers: HeaderMap) -> Response {
     let text: String = q.q.as_deref().unwrap_or("").trim().chars().take(100).collect();
     let sort = pick(&LIST_SORTS, q.sort.as_deref());
     let everyone = q.all.as_deref() == Some("1");
-    let role = if everyone { "all" } else { "studio" };
+    let role = if everyone { "all" } else { "publisher" };
     // Chiziq o'lchovi — eng ko'p animeli studiya (qidiruvdagi ham): barcha sahifalarda bir xil
     let (list, leader) = tokio::join!(api::get().studios(&text, sort.1, role, page, LIST_PER_PAGE), api::get().studios(&text, "titles", role, 1, 1));
     let max = leader.ok().and_then(|l| l.data.first().map(|s| s.titles)).unwrap_or(1).max(1);
@@ -619,7 +628,7 @@ pub async fn list(Query(q): Query<ListQuery>, headers: HeaderMap) -> Response {
         Ok(l) => l,
         Err(e) => {
             if let api::Error::Unavailable(e) = e {
-                tracing::error!("studiyalar: kawaii-api ishlamayapti: {e}");
+                tracing::error!("nashriyotlar: kawaii-api ishlamayapti: {e}");
             }
             return unavailable();
         }
@@ -637,7 +646,7 @@ pub async fn list(Query(q): Query<ListQuery>, headers: HeaderMap) -> Response {
     let body = || {
         html! {
             @if list.data.is_empty() {
-                (super::ui::empty_state("search", "Studiya topilmadi", &if text.is_empty() { "Boshqa tartibni tanlab koʻring".to_string() } else { format!("«{text}» boʻyicha hech narsa yoʻq") }))
+                (super::ui::empty_state("search", "Nashriyot topilmadi", &if text.is_empty() { "Boshqa tartibni tanlab koʻring".to_string() } else { format!("«{text}» boʻyicha hech narsa yoʻq") }))
             } @else {
                 div.stl-dir data-infinite-list { (rows(page)) }
             }
@@ -651,17 +660,17 @@ pub async fn list(Query(q): Query<ListQuery>, headers: HeaderMap) -> Response {
     }
     layout::page(
         Meta {
-            title: "Anime studiyalari — Kawaii",
-            description: "Anime studiyalari, prodyuserlar va litsenziarlar: logotipi, tarixi va barcha animelari.",
-            path: "/studios",
-            crumbs: vec![layout::Crumb::here("Studiyalar")],
+            title: "Manga nashriyotlari — Kawaii",
+            description: "Manga nashriyotlari, prodyuserlar va litsenziarlar: logotipi, tarixi va barcha asarlari.",
+            path: "/publishers",
+            crumbs: vec![layout::Crumb::here("Nashriyotlar")],
         },
         html! {
             header.fm-top.st-top {
-                h1 { "Studiyalar" " " span.sec-count { (num(total)) } }
-                form.fm-search action="/studios" method="get" role="search" {
+                h1 { "Nashriyotlar" " " span.sec-count { (num(total)) } }
+                form.fm-search action="/publishers" method="get" role="search" {
                     (icon("search", "i-4_5"))
-                    input type="search" name="q" value=(text) placeholder="Studiya nomi (masalan, MAPPA)" maxlength="100" aria-label="Studiya qidirish" enterkeyhint="search";
+                    input type="search" name="q" value=(text) placeholder="Nashriyot nomi (masalan, Shueisha)" maxlength="100" aria-label="Nashriyot qidirish" enterkeyhint="search";
                     @if sort.0 != LIST_SORTS[0].0 { input type="hidden" name="sort" value=(sort.0); }
                     @if everyone { input type="hidden" name="all" value="1"; }
                 }
@@ -675,7 +684,7 @@ pub async fn list(Query(q): Query<ListQuery>, headers: HeaderMap) -> Response {
                     }
                 }
                 div.seg role="group" aria-label="Qaysilari" {
-                    a.seg-btn.is-on[!everyone] href=(list_url(&text, sort.0, false, 1)) aria-current=[(!everyone).then_some("true")] data-swap="#stl-list" data-swap-key="all" data-swap-val="1" data-swap-default { "Animatsiya" }
+                    a.seg-btn.is-on[!everyone] href=(list_url(&text, sort.0, false, 1)) aria-current=[(!everyone).then_some("true")] data-swap="#stl-list" data-swap-key="all" data-swap-val="1" data-swap-default { "Nashriyotlar" }
                     a.seg-btn.is-on[everyone] href=(list_url(&text, sort.0, true, 1)) aria-current=[everyone.then_some("true")] data-swap="#stl-list" data-swap-key="all" data-swap-val="1" { "Hammasi" }
                 }
             }
@@ -704,7 +713,7 @@ fn row(s: &StudioCard, rank: Option<usize>, i: usize, max: u64) -> Markup {
                 }
                 span.stl-share aria-hidden="true" { i {} }
             }
-            span.stl-count { b.mono { (num(s.titles)) } small { "anime" } }
+            span.stl-count { b.mono { (num(s.titles)) } small { "asar" } }
         }
     }
 }
@@ -749,9 +758,9 @@ mod tests {
             "/catalog?genre=1&amp;studio=1",
             "/catalog?studio=1",
             "MyAnimeList",
-            "role=studio",
+            "role=all",
             "sort=score",
-            "Studiya",
+            "Nashriyot",
         ] {
             assert!(h.contains(s), "yo'q: {s}");
         }

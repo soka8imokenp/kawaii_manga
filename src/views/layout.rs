@@ -185,8 +185,8 @@ fn avatar() -> Markup {
 /// Birinchisi — taytllar (o'ng ustunda formatlar bo'yicha).
 const CATALOG: &[(&str, &str, &str)] = &[
     ("/catalog", "layers", "Taytllar"),
-    ("/fandubs", "t-dubbing", "Fandublar"),
-    ("/studios", "play-outline", "Studiyalar"),
+    ("/teams", "users", "Jamoalar"),
+    ("/publishers", "building", "Nashriyotlar"),
     ("/franchises", "nodes", "Franshizalar"),
     ("/characters", "users", "Personajlar"),
 ];

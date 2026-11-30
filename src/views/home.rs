@@ -142,7 +142,7 @@ impl Home {
                 feat_ids.push(c.id);
             }
         }
-        let titles = futures::future::join_all(feat_ids.iter().take(8).map(|id| a.title(*id))).await;
+        let titles = futures::future::join_all(feat_ids.iter().take(20).map(|id| a.title(*id))).await;
         let featured: Vec<Feat> = titles
             .into_iter()
             .filter_map(Result::ok)
@@ -280,8 +280,8 @@ pub fn render(d: &Home) -> String {
             @if !d.posts.is_empty() {
                 section.sec.reveal #home-posts aria-labelledby="h-posts" data-home-posts {
                     div.sec-head {
-                        div { h2 #h-posts { "Fandublardan" } p data-home-posts-sub { "Oʻzbekcha dublyaj jamoalarining soʻnggi postlari" } }
-                        a.sec-all href="/fandubs" { "Fandublar" (icon("chevron-right", "i-5")) }
+                        div { h2 #h-posts { "Jamoalardan" } p data-home-posts-sub { "Tarjimon jamoalarining soʻnggi postlari" } }
+                        a.sec-all href="/teams" { "Jamoalar" (icon("chevron-right", "i-5")) }
                     }
                     (super::ui::scroller("ps-shelf", "Fandub postlari", None, super::posts::shelf(&d.posts)))
                 }
