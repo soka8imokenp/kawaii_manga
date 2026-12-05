@@ -1257,6 +1257,9 @@ impl Api {
 
     /// Faqat title (bosh sahifa kartalari): anime sahifasi keshida bo'lsa — o'sha, bo'lmasa `GET /titles/{id}`.
     pub async fn title(&self, id: i64) -> Result<Title, Error> {
+        if id == crate::local_ranobe::VIVARIUM_ID {
+            return Ok(crate::local_ranobe::title());
+        }
         if let Some(e) = self.cache.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
             if e.at.elapsed() < STALE {
                 return Ok(e.bundle.title.clone());
@@ -1267,6 +1270,9 @@ impl Api {
 
     /// Anime sahifasi ma'lumotlari (keshdan yoki API'dan).
     pub async fn bundle(&self, id: i64) -> Result<Arc<Bundle>, Error> {
+        if id == crate::local_ranobe::VIVARIUM_ID {
+            return Ok(crate::local_ranobe::bundle());
+        }
         let stale = {
             let c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             match c.get(&id) {
@@ -1378,7 +1384,15 @@ impl Api {
             return Ok(v);
         }
         match self.fetch::<List<Card>>(&format!("/titles?{query}")).await {
-            Ok(l) => {
+            Ok(mut l) => {
+                let q_low = query.to_ascii_lowercase();
+                let is_ranobe_or_match = q_low.contains("format=novel")
+                    || q_low.contains("vivarium")
+                    || q_low.contains("ado");
+                let first_page = !q_low.contains("page=") || q_low.contains("page=1&") || q_low.ends_with("page=1");
+                if is_ranobe_or_match && first_page && !l.data.iter().any(|c| c.id == crate::local_ranobe::VIVARIUM_ID) {
+                    l.data.insert(0, crate::local_ranobe::card());
+                }
                 let v = Arc::new(l);
                 self.lists.put(query.to_string(), v.clone());
                 Ok(v)

@@ -172,7 +172,15 @@ pub fn render(t: &Title, ch: &Chapter, list: &[ChapterLite], comments: i64) -> M
                 @if text {
                     article.rdr-text {
                         h1 { (chapter_name(ch.number, ch.name.as_deref())) }
-                        @if let Some(b) = &ch.body { div.rdr-body { (crate::rich::render(b)) } }
+                        @if let Some(b) = &ch.body {
+                            div.rdr-body {
+                                @if t.id == crate::local_ranobe::VIVARIUM_ID {
+                                    (maud::PreEscaped(b.as_str()))
+                                } @else {
+                                    (crate::rich::render(b))
+                                }
+                            }
+                        }
                     }
                 } @else {
                     h1.sr-only { (t.title) " — " (chapter_name(ch.number, ch.name.as_deref())) }

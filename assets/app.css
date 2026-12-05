@@ -3545,6 +3545,47 @@ main.wrap { flex: 1 0 auto; }
 .dd-btn.is-empty .dd-v { color: var(--fg-50); }
 .dd.invalid .dd-btn { border-color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); }
 .gate-selects .dd-btn { height: 46px; }
+.gate-selects .dd-list {
+  position: fixed; left: 50%; top: 50%; right: auto; bottom: auto; z-index: 95;
+  width: min(360px, 92vw); min-width: 0; max-height: 65dvh; padding: 12px; border-radius: 16px;
+  border: 1px solid var(--fg-10); background: var(--bg);
+  box-shadow: 0 24px 60px -12px rgb(0 0 0 / .6), 0 0 0 100vmax rgb(0 0 0 / 0);
+  transform: translate(-50%, -46%) scale(.96); transform-origin: center;
+  transition: opacity .18s, transform .25s var(--ease), box-shadow .25s, visibility 0s .25s;
+}
+.gate-selects .dd.open .dd-list {
+  opacity: 1; transform: translate(-50%, -50%) scale(1); visibility: visible;
+  box-shadow: 0 24px 60px -12px rgb(0 0 0 / .6), 0 0 0 100vmax rgb(0 0 0 / .55);
+  transition: opacity .18s, transform .25s var(--ease), box-shadow .25s;
+}
+.gate-selects .dd-list::before {
+  content: ""; grid-column: 1 / -1; position: sticky; top: -12px; z-index: 2;
+  display: block; padding: 12px 12px 10px; margin: -12px -12px 8px;
+  font-size: 14px; font-weight: 600; color: var(--fg); background: var(--bg);
+  border-bottom: 1px solid var(--fg-10);
+}
+.gate-selects label:nth-child(1) .dd-list { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.gate-selects label:nth-child(1) .dd-list::before { content: "Kun"; }
+.gate-selects label:nth-child(2) .dd-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+.gate-selects label:nth-child(2) .dd-list::before { content: "Oy"; }
+.gate-selects label:nth-child(3) .dd-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.gate-selects label:nth-child(3) .dd-list::before { content: "Yil"; }
+.gate-selects .dd-opt { justify-content: center; padding: 10px 6px; text-align: center; }
+.gate-selects .dd-opt .dd-tick { display: none; }
+.gate-selects .dd-opt[aria-selected="true"] { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--fg); }
+@media (max-width: 639px) {
+  .gate-selects .dd-list {
+    left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 70dvh;
+    padding: 12px 12px calc(16px + env(safe-area-inset-bottom));
+    border: 0; border-top: 1px solid var(--fg-10); border-radius: var(--r) var(--r) 0 0;
+    box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0); opacity: 1; transform: translate3d(0, 102%, 0);
+    transition: transform .38s var(--ease), box-shadow .3s, visibility 0s .38s;
+  }
+  .gate-selects .dd.open .dd-list {
+    transform: none; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .6);
+    transition: transform .38s var(--ease), box-shadow .3s;
+  }
+}
 .gate-check.invalid span { color: var(--red); }
 .gate-check.invalid input { outline: 2px solid var(--red); outline-offset: 2px; }
 
@@ -6366,11 +6407,15 @@ body:has(.rdr) .wrap { max-width: none; padding: 0; gap: 0; }
 .rdr-ls { position: relative; }
 .rdr-ls .ls-menu { right: 0; left: auto; top: calc(100% + 8px); color: var(--fg); }
 @media (max-width: 767px) {
-  .rdr-top { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .rdr-top { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .rdr-name { display: none; }
   .rdr-c { justify-content: center; }
   .rdr-where { min-width: 0; padding: 4px 8px; }
   .rdr-r [data-rdr-open="notes"], .rdr-r [data-rdr-open="report"] { display: none; }
+}
+@media (max-width: 479px) {
+  .rdr-btn { width: 34px; height: 34px; }
+  .rdr-where { padding: 4px 6px; }
 }
 
 /* Sahifalar */
@@ -6396,6 +6441,9 @@ body:has(.rdr) .wrap { max-width: none; padding: 0; gap: 0; }
 .rdr-text h1 { font-family: var(--display); font-size: 1.35em; line-height: 1.25; margin-bottom: 1.2em; }
 .rdr-body p { margin: 0 0 1em; text-wrap: pretty; }
 .rdr-body blockquote { margin: 1.2em 0; padding-left: 1em; border-left: 3px solid var(--p); color: var(--rmut); }
+.rdr-ill { margin: 0 0 1.4em; text-align: center; }
+.rdr-ill img { display: block; width: 100%; height: auto; border-radius: 12px; }
+.rdr-body h2 { font-family: var(--display); font-size: 1.15em; margin: 1.6em 0 .7em; }
 
 /* Bob oxiri: jamoa, rahmat, baho, keyingi bob, izohlar */
 .rdr-end { display: flex; flex-direction: column; gap: 16px; max-width: 760px; margin: 0 auto; padding: 40px 16px calc(64px + env(safe-area-inset-bottom)); }
@@ -6505,9 +6553,16 @@ a.rdr-next:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -14px rg
 @media (min-width: 768px) { .rdr-m-acts { display: none; } }
 
 /* Asar sahifasidagi boblar ro'yxati */
-.chl { display: flex; flex-direction: column; border-top: 1px solid var(--fg-10); }
-.chl-row { grid-template-columns: 48px minmax(0, 1fr) auto auto; border-bottom: 1px solid var(--fg-5); border-radius: 0; }
-.chl-go { color: var(--fg-50); }
+.chl { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+.chl-row { display: flex; align-items: center; gap: 10px; height: 100%; padding: 6px 10px 6px 6px; border-radius: var(--r); background: var(--fg-5); border: 1px solid var(--fg-10); transition: border-color var(--t), background-color var(--t); }
+.chl-row:hover { border-color: var(--p-50); background: var(--p-10); }
+.chl-n { flex: none; display: grid; place-items: center; min-width: 34px; height: 34px; padding: 0 5px; border-radius: var(--r-sm); font-size: 13px; color: var(--fg-60); background: var(--fg-5); }
+.chl-b { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.chl-b b { font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color var(--t); }
+.chl-row:hover .chl-b b { color: var(--p); }
+.chl-b small { font-size: 11.5px; color: var(--fg-50); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chl-row:not(.is-read) .chl-read { display: none; }
+.chl-go { flex: none; color: var(--fg-50); }
 
 /* Sinov nusxasidagi namuna profil izohi */
 .prf-note { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; font-size: 13.5px; color: var(--fg-60); background: var(--p-10); border: 1px solid var(--p-25); }

@@ -46,6 +46,9 @@ pub fn label(n: f64) -> String {
 
 /// Asarning hamma boblari, raqam bo'yicha. Baza yo'q yoki xato — bo'sh.
 pub async fn list(db: &PgPool, title_id: i64) -> Vec<ChapterLite> {
+    if title_id == crate::local_ranobe::VIVARIUM_ID {
+        return crate::local_ranobe::chapters_list();
+    }
     let rows = sqlx::query(
         "SELECT id, number, volume, name, team, jsonb_array_length(pages) AS pages, created_at
          FROM chapters WHERE title_id = $1 ORDER BY number",
@@ -75,6 +78,9 @@ pub async fn list(db: &PgPool, title_id: i64) -> Vec<ChapterLite> {
 
 /// Bitta bob (raqami va jamoasi bo'yicha; jamoa berilmasa yoki topilmasa — eng birinchi qo'shilgani).
 pub async fn get(db: &PgPool, title_id: i64, number: f64, team: Option<&str>) -> Option<Chapter> {
+    if title_id == crate::local_ranobe::VIVARIUM_ID {
+        return crate::local_ranobe::chapter_get(number);
+    }
     let r = sqlx::query(
         "SELECT id, number, volume, name, team, pages, body FROM chapters WHERE title_id = $1 AND number = $2
          ORDER BY (team IS NOT DISTINCT FROM $3) DESC, id LIMIT 1",
@@ -226,6 +232,9 @@ fn demo_of(title_id: i64) -> Option<(&'static str, u32)> {
 
 /// Namuna boblar ro'yxati (asar namunalarda bo'lmasa — bo'sh).
 pub fn demo_list(title_id: i64) -> Vec<ChapterLite> {
+    if title_id == crate::local_ranobe::VIVARIUM_ID {
+        return crate::local_ranobe::chapters_list();
+    }
     let Some((team, n)) = demo_of(title_id) else { return Vec::new() };
     (1..=n)
         .map(|i| ChapterLite {
@@ -242,6 +251,9 @@ pub fn demo_list(title_id: i64) -> Vec<ChapterLite> {
 
 /// Namuna bob: sahifalar — asar rasmlari (har bobda boshqa tartibda), ranobe — sinov matni.
 pub async fn demo_get(title_id: i64, number: f64) -> Option<Chapter> {
+    if title_id == crate::local_ranobe::VIVARIUM_ID {
+        return crate::local_ranobe::chapter_get(number);
+    }
     let c = demo_list(title_id).into_iter().find(|c| c.number == number)?;
     let text = title_id == 1369;
     let pages: Vec<Page> = if text {

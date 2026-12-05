@@ -20,6 +20,7 @@ mod forum;
 mod guard;
 mod kinds;
 mod lists;
+mod local_ranobe;
 mod posts;
 mod radio;
 mod rich;
