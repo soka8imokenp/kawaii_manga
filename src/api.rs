@@ -1391,7 +1391,13 @@ impl Api {
                     || q_low.contains("ado");
                 let first_page = !q_low.contains("page=") || q_low.contains("page=1&") || q_low.ends_with("page=1");
                 if is_ranobe_or_match && first_page && !l.data.iter().any(|c| c.id == crate::local_ranobe::VIVARIUM_ID) {
+                    let cap = q_low
+                        .split('&')
+                        .find_map(|p| p.strip_prefix("limit=").and_then(|v| v.parse::<usize>().ok()));
                     l.data.insert(0, crate::local_ranobe::card());
+                    if let Some(n) = cap {
+                        l.data.truncate(n);
+                    }
                 }
                 let v = Arc::new(l);
                 self.lists.put(query.to_string(), v.clone());
